@@ -34,6 +34,8 @@ export * from "./work-orders";
 export * from "./kpis";
 export * from "./briefing";
 export * from "./realtime";
+export * from "./plant-workbook";
+export * from "./plant-import";
 export * from "./endpoints";
 export * from "./http";
 export * from "./access";

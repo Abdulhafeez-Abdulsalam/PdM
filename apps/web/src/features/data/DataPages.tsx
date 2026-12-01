@@ -29,6 +29,7 @@ import { globalSearchSchema, useGlobalSearch } from "../../shared/time-range";
 import { formatMeasurement, toDisplay } from "../../shared/units";
 import { SubNav } from "../../shared/widgets/SubNav";
 import { EditLimitsDialog } from "./EditLimitsDialog";
+import { PlantDataExcel } from "./PlantDataExcel";
 
 const PAGE_SIZE = 50;
 const pct = (v: number) => `${formatNumber(v, 1)} %`;
@@ -82,6 +83,8 @@ export function DataPage() {
   return (
     <div className="mx-auto flex max-w-[1600px] flex-col gap-4">
       <DataHeader intro={t("data.intro")} />
+
+      <PlantDataExcel />
 
       <section aria-labelledby="data-sources" className="rounded-lg border border-line bg-surface p-4">
         <h2 id="data-sources" className="font-semibold">

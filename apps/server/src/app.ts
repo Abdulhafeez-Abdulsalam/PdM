@@ -188,6 +188,7 @@ export function buildServer({
     app.route({
       method: def.method,
       url: `${API_PREFIX}${def.path}`,
+      ...(def.maxBodyBytes ? { bodyLimit: def.maxBodyBytes } : {}),
       handler: async (request, reply) => {
         const who = signedIn(request);
         if (!who) return signInFirst(reply);

@@ -25,5 +25,6 @@ Rules:
 | [0015](0015-sqlite-command-log-and-replay.md) | SQLite, a command log, and replay on restart | Accepted |
 | [0016](0016-ai-provider-and-role-filtered-tools.md) | The AI provider on the server, and tools filtered by role | Accepted |
 | [0017](0017-running-the-server.md) | Running the server properly | Accepted |
+| [0018](0018-importing-a-plant-from-the-workbook.md) | Importing a plant from the plant workbook | Accepted |
 
 Template for new ADRs: [template.md](template.md).

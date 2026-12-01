@@ -6,9 +6,15 @@
  * testable in plain Node.
  */
 import {
+  BusinessLine,
   ENTERPRISE_SCOPE,
   aiToolsFor,
   changesThings,
+  checkPlantDefinition,
+  summarisePlant,
+  type PlantDefinition,
+  type PlantInfo,
+  type PlantPreview,
   mayUseTool,
   type AiProvider,
   type AiToolbox,
@@ -43,6 +49,7 @@ import { AlarmEngine } from "./alarms";
 import { ROLE_TITLES } from "./catalog/people";
 import { DETECTION_PROGRESS, rawProgress } from "./faults";
 import { CommentStore, documentsFor, relatedFor } from "./asset-info";
+import { assetCategories } from "./categories";
 import { fleetCompare } from "./comparison";
 import { assetPerformance, powerOperations, turbineTrend } from "./operations";
 import { oilGasOperations } from "./oil-gas";
@@ -69,12 +76,16 @@ import { listEvents } from "./events";
 import { feedbackSummary } from "./feedback";
 import { computeKpis } from "./kpis";
 import { LiveHub } from "./live";
+import { plantExport } from "./plant-export";
 import type { AssetRecord } from "./model";
 import { ChaosWindows, tagHistory, tagValue } from "./signals";
 import { buildSnapshot, emptyCounts, toAsset, type PredictionOverlay, type Snapshot } from "./snapshot";
 import { Storyline } from "./storyline";
 import { WorkOrderStore } from "./work-orders";
-import { buildWorld, type World } from "./world";
+import { buildImportedWorld, buildWorld, matchTemplate, type World } from "./world";
+
+/** What the built-in simulated plant is called. */
+export const DEMO_PLANT_NAME = "Demo plant (simulated)";
 
 export interface MockBackendOptions {
   /** Same seed → same world. Default 20261010. */
@@ -108,21 +119,38 @@ export interface LoggedCommand {
 type Handlers = { [N in EndpointName]: (input: z.output<Endpoints[N]["input"]>) => EndpointOutput<N> };
 
 export class MockBackend {
-  readonly world: World;
+  // Everything that belongs to one plant is (re)made by load(): at start, and when a plant is
+  // imported or the demo plant is brought back.
+  world!: World;
   readonly clock: SimClock;
   readonly chaos = new ChaosWindows();
-  readonly alarms: AlarmEngine;
-  readonly workOrders: WorkOrderStore;
-  readonly storyline: Storyline;
-  readonly comments: CommentStore;
-  readonly rcas: RcaStore;
-  readonly inventory = new InventoryStore();
-  readonly hse: HseStore;
-  readonly handover: HandoverStore;
-  readonly models: ModelRegistry;
-  readonly rules: RuleStore;
-  private readonly overlays = new Map<string, PredictionOverlay>();
-  private readonly log: TimelineEvent[] = [];
+  alarms!: AlarmEngine;
+  workOrders!: WorkOrderStore;
+  storyline!: Storyline;
+  comments!: CommentStore;
+  rcas!: RcaStore;
+  inventory!: InventoryStore;
+  hse!: HseStore;
+  handover!: HandoverStore;
+  models!: ModelRegistry;
+  rules!: RuleStore;
+  private overlays = new Map<string, PredictionOverlay>();
+  private log: TimelineEvent[] = [];
+  private readonly seed: number;
+  /** Which plant this is, for data.plant. */
+  private plant: {
+    source: "demo" | "imported";
+    name: string;
+    loadedAt: string | null;
+    loadedBy: string | null;
+    definition: PlantDefinition | null;
+  } = {
+    source: "demo",
+    name: DEMO_PLANT_NAME,
+    loadedAt: null,
+    loadedBy: null,
+    definition: null,
+  };
   /** Every change made through the API, oldest first. */
   private readonly audit: AuditEntry[] = [];
   /** Set by a handler that wants to spell out what it changed; read (once) when the change is logged. */
@@ -143,7 +171,21 @@ export class MockBackend {
     const realNow = options.realNow ?? (() => Date.now());
     const start = options.startTime ?? realNow();
     this.clock = new SimClock(realNow, start);
-    this.world = buildWorld(options.seed ?? 20261010, start);
+    this.seed = options.seed ?? 20261010;
+    this.load(buildWorld(this.seed, start), start);
+    this.validateOutput = options.validateOutput ?? true;
+    this.role = options.role ?? "executive";
+    this.lastTickAt = start;
+    this.ai = options.ai ?? new ScriptedAiProvider(this);
+  }
+
+  /** Makes everything that belongs to a plant afresh for this world, as of `start`. */
+  private load(world: World, start: number): void {
+    this.world = world;
+    this.overlays = new Map();
+    this.log = [];
+    this.cached = null;
+    this.inventory = new InventoryStore();
     this.workOrders = new WorkOrderStore(this.world, start, this.overlays);
     // Permits follow the work orders from here on, so this comes straight after them.
     this.hse = new HseStore(this.world, this.workOrders, start);
@@ -164,10 +206,71 @@ export class MockBackend {
       () => allFailures(this.world, this.workOrders),
       () => this.snapshot().predictions,
     );
-    this.validateOutput = options.validateOutput ?? true;
-    this.role = options.role ?? "executive";
-    this.lastTickAt = start;
-    this.ai = options.ai ?? new ScriptedAiProvider(this);
+    for (const hub of this.hubs) hub.retarget(this.world, this.alarms);
+  }
+
+  /**
+   * Swaps the running plant (import, or back to the demo plant). People keep their accounts and
+   * roles; the audit log, the clock and the simulation settings carry on. Everything that
+   * belonged to the old plant (work orders, alarms, notes…) starts afresh with the new one.
+   */
+  private replacePlant(world: World, info: { source: "demo" | "imported"; name: string; definition: PlantDefinition | null }): PlantInfo {
+    const now = this.now();
+    const roles = new Map(this.world.users.map((u) => [u.id, u.role]));
+    for (const u of world.users) u.role = roles.get(u.id) ?? u.role;
+    const loadedBy = this.actingUserId ? (this.world.users.find((u) => u.id === this.actingUserId)?.name ?? null) : this.me().name;
+    this.load(world, now);
+    this.plant = { ...info, loadedAt: iso(now), loadedBy };
+    this.lastTickAt = now;
+    return this.plantInfo();
+  }
+
+  private plantInfo(): PlantInfo {
+    const sites = [...this.world.sites.values()];
+    const assets = [...this.world.assets.values()];
+    const areas = [...this.world.nodes.values()].filter((n) => n.node.level === "area").length;
+    return {
+      source: this.plant.source,
+      name: this.plant.name,
+      loadedAt: this.plant.loadedAt,
+      loadedBy: this.plant.loadedBy,
+      summary: {
+        sites: sites.length,
+        areas,
+        assets: assets.length,
+        sensors: this.world.tags.size,
+        byCategory: BusinessLine.options.map((category) => ({
+          category,
+          sites: sites.filter((s) => s.def.businessLine === category).length,
+          assets: assets.filter((a) => a.data.businessLine === category).length,
+        })),
+      },
+    };
+  }
+
+  /** Checks a plant as the simulation would load it, and counts what its signals would be. */
+  private previewPlant(plant: PlantDefinition): PlantPreview {
+    const { issues } = checkPlantDefinition(plant);
+    const classOf = new Map(plant.assets.map((a) => [a.assetId, a.assetClass]));
+    let modelled = 0;
+    for (const s of plant.sensors) {
+      const assetClass = classOf.get(s.assetId);
+      if (assetClass && matchTemplate(assetClass, s.signal, s.quantity)) modelled++;
+    }
+    return {
+      ok: !issues.some((i) => i.severity === "error"),
+      issues,
+      summary: summarisePlant(plant),
+      modelledSensors: modelled,
+      steadySensors: plant.sensors.length - modelled,
+    };
+  }
+
+  private importPlant(plant: PlantDefinition): PlantInfo {
+    const { issues, errorCount } = checkPlantDefinition(plant);
+    if (errorCount > 0)
+      throw new ApiFailure("bad_request", `The plant has ${errorCount} problem${errorCount === 1 ? "" : "s"}; check it first`, { issues });
+    return this.replacePlant(buildImportedWorld(plant, this.seed, this.now()), { source: "imported", name: plant.name, definition: plant });
   }
 
   /**
@@ -490,6 +593,7 @@ export class MockBackend {
       items.sort(sorters[p.sort]);
       return paginate(items, p.offset, p.limit);
     },
+    "assets.categories": ({ scopeId }) => assetCategories({ world: this.world, snapshot: this.snapshot(), assets: this.scope(scopeId) }),
     "assets.get": ({ assetId }) => {
       const asset = this.asset(assetId);
       return toAsset(asset, condition(this.snapshot(), asset));
@@ -561,6 +665,23 @@ export class MockBackend {
     "data.sources": () => ({ items: dataSources(this.dataContext(undefined), this.workOrders) }),
     "data.quality": ({ scopeId }) => dataQuality(this.dataContext(scopeId)),
     "data.tags": (params) => listTags(this.dataContext(params.scopeId), params),
+    "data.plant": () => this.plantInfo(),
+    "data.previewPlant": ({ plant }) => this.previewPlant(plant),
+    "data.importPlant": ({ plant }) => this.importPlant(plant),
+    "data.resetPlant": () =>
+      this.replacePlant(buildWorld(this.seed, this.now()), { source: "demo", name: DEMO_PLANT_NAME, definition: null }),
+    "data.export": ({ scopeId }) => {
+      const snap = this.snapshot();
+      return plantExport({
+        world: this.world,
+        now: this.now(),
+        scopeId,
+        assets: this.scope(scopeId),
+        assetNow: (a) => toAsset(a, condition(snap, a)),
+        alarms: this.alarms.all(),
+        users: this.world.users,
+      });
+    },
     "handover.get": ({ scopeId }) => this.handover.summary(this.handoverContext(scopeId)),
     "handover.addNote": (request) => this.handover.add(request, this.me().id, this.handoverContext(undefined)),
     "esg.overview": ({ scopeId }) =>

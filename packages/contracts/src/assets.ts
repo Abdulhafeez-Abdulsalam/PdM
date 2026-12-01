@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BusinessLine, GeoPoint, HealthState, Id, PageParams, ScopeId, Timestamp } from "./common";
+import { HealthCounts } from "./hierarchy";
 
 export const AssetClass = z.enum([
   // Oil & gas
@@ -101,3 +102,46 @@ export const AssetListParams = PageParams.extend({
   sort: AssetSort.default("risk_desc"),
 });
 export type AssetListParams = z.infer<typeof AssetListParams>;
+
+// ── Asset categories ──────────────────────────────────────────────────────────
+// Every site, and so every asset, belongs to exactly one business line: oil & gas,
+// gas-to-power or solar. These group the registry into those three categories.
+
+export const AssetCategoriesParams = z.object({ scopeId: ScopeId.optional() });
+export type AssetCategoriesParams = z.infer<typeof AssetCategoriesParams>;
+
+/** How many assets of one class. */
+export const AssetClassCount = z.object({ assetClass: AssetClass, count: z.number().int().min(1) });
+export type AssetClassCount = z.infer<typeof AssetClassCount>;
+
+/** One site within a category, with what's in each of its areas. */
+export const AssetCategorySite = z.object({
+  siteId: Id,
+  siteName: z.string().min(1),
+  regionName: z.string().min(1),
+  businessUnit: z.string().min(1),
+  assetCount: z.number().int().min(1),
+  /** Worst health of the site's assets in scope, and how many are in each state. */
+  health: HealthState,
+  healthCounts: HealthCounts,
+  areas: z.array(z.object({ areaId: Id, name: z.string().min(1), assetCount: z.number().int().min(1) })),
+  /** Most numerous first. */
+  classes: z.array(AssetClassCount),
+});
+export type AssetCategorySite = z.infer<typeof AssetCategorySite>;
+
+export const AssetCategory = z.object({
+  businessLine: BusinessLine,
+  assetCount: z.number().int().min(0),
+  health: HealthState,
+  healthCounts: HealthCounts,
+  /** Most numerous first. */
+  classes: z.array(AssetClassCount),
+  /** Only sites with assets in scope, in catalog order. */
+  sites: z.array(AssetCategorySite),
+});
+export type AssetCategory = z.infer<typeof AssetCategory>;
+
+/** Always all three categories, in BusinessLine order, even when one has no assets in scope. */
+export const AssetCategoriesResponse = z.object({ items: z.array(AssetCategory).length(BusinessLine.options.length) });
+export type AssetCategoriesResponse = z.infer<typeof AssetCategoriesResponse>;

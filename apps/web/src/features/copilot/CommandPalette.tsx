@@ -17,6 +17,7 @@ import { accessFor } from "../../shared/roles/roles";
 
 /** Pages beyond each module's own, with the label their tab already uses. */
 const SUB_PAGES: readonly (readonly [path: string, labelKey: string])[] = [
+  ["/assets/categories", "assetsNav.categories"],
   ["/assets/compare", "assetsNav.compare"],
   ["/alarms/analytics", "alarmsNav.analytics"],
   ["/operations/power", "operationsNav.power"],

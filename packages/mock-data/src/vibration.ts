@@ -251,9 +251,9 @@ export function vibration(ctx: Ctx, asset: AssetRecord, requested?: string): Vib
   const fMaxHz = r1(VIBRATION_MAX_ORDER * speedHz(ctx, asset, ctx.now, true));
   const df = fMaxHz / VIBRATION_LINES;
   const limits = {
-    alert: tag.tag.limits.highAlert ?? Infinity,
-    alarm: tag.tag.limits.highAlarm ?? Infinity,
-    trip: tag.tag.limits.highTrip ?? Infinity,
+    alert: tag.tag.limits.highAlert ?? null,
+    alarm: tag.tag.limits.highAlarm ?? null,
+    trip: tag.tag.limits.highTrip ?? null,
   };
   const faults = ctx.world.faultsOf(asset.data.id);
 
@@ -299,7 +299,7 @@ export function vibration(ctx: Ctx, asset: AssetRecord, requested?: string): Vib
       runningHz: Number(runHz.toFixed(2)),
       overall: Number(overall.toPrecision(3)),
       amps,
-      findings: diagnose(amps, overall, runHz, df, machine, limits.alert),
+      findings: diagnose(amps, overall, runHz, df, machine, limits.alert ?? Infinity),
     });
   }
 

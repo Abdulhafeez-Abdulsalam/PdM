@@ -16,6 +16,12 @@ npm run inspect -w @pdm/mock-data
 
 prints a tour: counts, top risks, KPIs, a day of turbine and solar data, and the AI briefing.
 
+**Every asset, by category:** [assets-by-category.csv](assets-by-category.csv) lists all 1,870 assets under their category (Oil & Gas 405, Gas-to-Power 269, Solar 1,196) with region, business unit, site, area, type, maker, model and criticality. It is the plant from the default seed (20261010), the same one demo mode and a new server database use; health is left out because it changes as the simulation runs. A test fails if the file and the plant drift apart; after changing the catalog, rebuild it with `npm run export:assets -w @pdm/mock-data`. In the app, the same grouping is on **Assets › By category**.
+
+**The plant in Excel, from the running app:** on **Data & Integrations**, *Download data* saves the plant as it is at that moment (sites, areas, assets, sensors with their current limits, each asset’s condition, and active alarms) for the current scope. *Download blank template* saves the same sheets a plant supplies, empty, with an explanation and an example under each column and drop-down lists for fixed values: the definition of the data a real plant must provide. Both come from one definition, [`plant-workbook.ts`](../../packages/contracts/src/plant-workbook.ts).
+
+**Running on your own plant:** fill in the template and upload it under *Import a filled-in template* on the same page. PdM checks every sheet and lists each problem by sheet, row and column (you can download the list). When the file is clean, a System Admin can switch PdM to that plant. Its readings are still simulated: a sensor whose signal and quantity match one the simulation models (the signal names in the export, e.g. `BRG1_VIB` on a pump) gets realistic readings and faults; any other reads a steady value inside its limits. *Back to the demo plant* undoes it. In demo mode an import lasts until the page reloads; with the server it is kept, and rebuilt after a restart. How it works: [ADR-0018](../adr/0018-importing-a-plant-from-the-workbook.md).
+
 ## 1. What it generates
 
 | Thing | Amount | Notes |
@@ -115,6 +121,7 @@ At 3600× the whole week plays in under 3 minutes.
 | `live.ts` | Live subscriptions (≤ 300 tags, once per second, only changed values) |
 | `worker.ts` | Web Worker wrapper |
 | `backend.test.ts` | 16 tests, including the full storyline |
+| `categories.ts` | Groups assets into the three categories (oil & gas, gas-to-power, solar), and writes the asset register CSV |
 | `inspect.test.ts` | The printed tour |
 
 ## 7. Known simplifications

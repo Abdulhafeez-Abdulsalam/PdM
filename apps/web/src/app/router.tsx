@@ -18,6 +18,7 @@ import { CommandCenterPage } from "../features/command-center/CommandCenterPage"
 const AssetPage = lazyRouteComponent(() => import("../features/assets/AssetPage"), "AssetPage");
 const AssetRegistryPage = lazyRouteComponent(() => import("../features/assets/AssetRegistryPage"), "AssetRegistryPage");
 const ComparePage = lazyRouteComponent(() => import("../features/assets/ComparePage"), "ComparePage");
+const AssetCategoriesPage = lazyRouteComponent(() => import("../features/assets/AssetCategoriesPage"), "AssetCategoriesPage");
 const AlarmsPage = lazyRouteComponent(() => import("../features/alarms/AlarmsPage"), "AlarmsPage");
 const AlarmAnalyticsPage = lazyRouteComponent(() => import("../features/alarms/AlarmAnalyticsPage"), "AlarmAnalyticsPage");
 const PredictionConsolePage = lazyRouteComponent(() => import("../features/predictions/PredictionConsolePage"), "PredictionConsolePage");
@@ -182,6 +183,13 @@ const powerRoute = createRoute({
   component: PowerPage,
 });
 
+/** Assets grouped by category. A fixed path, so it wins over /assets/$assetId. */
+const assetCategoriesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/assets/categories",
+  component: AssetCategoriesPage,
+});
+
 /** Fleet comparison. A fixed path, so it wins over /assets/$assetId. */
 const compareRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -311,6 +319,7 @@ const routeTree = rootRoute.addChildren([
   fmeaRoute,
   rcaListRoute,
   rcaRoute,
+  assetCategoriesRoute,
   compareRoute,
   assetRoute,
   assetTabRoute,

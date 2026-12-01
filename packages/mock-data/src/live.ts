@@ -15,11 +15,27 @@ export class LiveHub {
   private seq = 0;
 
   constructor(
-    private readonly world: World,
+    private world: World,
     private readonly chaos: ChaosWindows,
-    private readonly alarms: AlarmEngine,
+    private alarms: AlarmEngine,
     private readonly send: (message: ServerMessage) => void,
   ) {}
+
+  /**
+   * The plant was replaced (import, or back to the demo plant): carry on with the new one.
+   * Tags and an alarm scope it doesn't have are dropped; the page asks again for what it shows.
+   */
+  retarget(world: World, alarms: AlarmEngine): void {
+    this.world = world;
+    this.alarms = alarms;
+    for (const id of [...this.tagIds]) {
+      if (!world.tags.has(id)) {
+        this.tagIds.delete(id);
+        this.lastSent.delete(id);
+      }
+    }
+    if (this.alarmScope !== null && !world.nodes.has(this.alarmScope)) this.alarmScope = null;
+  }
 
   handle(message: ClientMessage, now: number): void {
     switch (message.type) {

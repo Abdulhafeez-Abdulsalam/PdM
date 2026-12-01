@@ -37,6 +37,8 @@ npm run check
 | [kpis.ts](../../packages/contracts/src/kpis.ts) | Command Center KPIs |
 | [briefing.ts](../../packages/contracts/src/briefing.ts) | AI daily briefing with citations |
 | [realtime.ts](../../packages/contracts/src/realtime.ts) | Live message formats and budgets |
+| [plant-workbook.ts](../../packages/contracts/src/plant-workbook.ts) | The Excel workbook: its sheets and columns, which ones a plant supplies (the template), and the export rows |
+| [plant-import.ts](../../packages/contracts/src/plant-import.ts) | Importing a plant: its shape, the problem format, and the checks the browser and the simulation both run |
 | [endpoints.ts](../../packages/contracts/src/endpoints.ts) | **The API endpoint list** — ties it all together |
 | [contracts.test.ts](../../packages/contracts/src/contracts.test.ts) | 22 tests proving the rules hold |
 
@@ -62,6 +64,12 @@ Path parameters (`:assetId`) are filled from the input. For `GET`, the other inp
 | `hierarchy.path` | `GET /hierarchy/nodes/:nodeId/path` | Breadcrumb ancestors |
 | `sites.list` | `GET /sites` | All sites (map) |
 | `assets.list` | `GET /assets` | Registry: filter, sort, page |
+| `data.plant` | `GET /data/plant` | Which plant PdM runs on: the demo plant or an imported one |
+| `data.previewPlant` | `POST /data/plant/preview` | Check a plant read from a workbook, and what it would bring in. Changes nothing |
+| `data.importPlant` | `POST /data/plant/import` | Switch to an imported plant (System Admin; up to 16 MiB) |
+| `data.resetPlant` | `POST /data/plant/reset` | Back to the demo plant (System Admin) |
+| `data.export` | `GET /data/export` | Every sheet of the plant workbook, filled from the plant as it is now (the Excel download) |
+| `assets.categories` | `GET /assets/categories` | Assets grouped into oil & gas, gas-to-power and solar: sites, areas, counts by class |
 | `assets.get` | `GET /assets/:assetId` | Asset 360 header |
 | `assets.tags` | `GET /assets/:assetId/tags` | Sensor tags + limits |
 | `timeseries.history` | `POST /timeseries/history` | Aggregated history (avg/min/max, ≤ 2,000 points) |

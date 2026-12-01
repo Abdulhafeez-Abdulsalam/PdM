@@ -58,6 +58,8 @@ npm run dev:connected   # the app in server mode → open http://localhost:5173
 
 **Before putting it on the internet**, it would still need HTTPS (and `COOKIE_SECURE=true`), real accounts instead of demo sign-in, backups of the database file, and monitoring. See [ADR-0017](docs/adr/0017-running-the-server.md).
 
+**Your own plant:** on *Data & Integrations*, download the plant as Excel, or a blank template; fill the template in and upload it to run PdM on your own sites and equipment (System Admin). See [docs/05-mock-data](docs/05-mock-data/README.md) and [ADR-0018](docs/adr/0018-importing-a-plant-from-the-workbook.md).
+
 How it works: [ADR-0012](docs/adr/0012-fastify-server-and-http-format.md) (HTTP), [ADR-0013](docs/adr/0013-live-values-over-a-websocket.md) (live values), [ADR-0014](docs/adr/0014-sessions-and-server-role-checks.md) (sign-in and roles), [ADR-0015](docs/adr/0015-sqlite-command-log-and-replay.md) (the database), [ADR-0016](docs/adr/0016-ai-provider-and-role-filtered-tools.md) (the AI provider), [ADR-0017](docs/adr/0017-running-the-server.md) (running it).
 
 ## Repository layout

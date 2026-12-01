@@ -6,7 +6,13 @@
 import {
   ENTERPRISE_SCOPE,
   RoleId,
+  importedBusinessUnitId,
+  importedRegionId,
   type AssetClass,
+  type BusinessLine,
+  type ImportedAsset,
+  type ImportedSensor,
+  type PlantDefinition,
   type DataQualityFlag,
   type HierarchyLevel,
   type TagLimits,
@@ -15,7 +21,7 @@ import {
 import { ASSET_CLASSES } from "./catalog/asset-catalog";
 import { FAULT_TYPES, faultTypeById, type FaultType } from "./catalog/fault-types";
 import { FIRST_NAMES, LAST_NAMES, ROLE_TITLES } from "./catalog/people";
-import { REGIONS, SITES, STORYLINE_ASSET_ID } from "./catalog/sites";
+import { REGIONS, SITES, STORYLINE_ASSET_ID, type SiteDef, type SiteProfile } from "./catalog/sites";
 import { TAG_TEMPLATES, type TagTemplate } from "./catalog/tag-templates";
 import { DAY, iso } from "./clock";
 import type { AssetRecord, Fault, NodeRecord, SiteRecord, StaticStatus, TagRecord } from "./model";
@@ -32,6 +38,8 @@ export class World {
   readonly tags = new Map<string, TagRecord>();
   readonly nodes = new Map<string, NodeRecord>();
   readonly users: User[] = [];
+  /** The regions above the sites, in order. */
+  readonly regions: { id: string; name: string }[] = [];
   readonly faults: Fault[] = [];
   /** Hierarchy node id → every asset underneath it. */
   readonly assetsInScope = new Map<string, AssetRecord[]>();
@@ -60,6 +68,11 @@ export class World {
     return this.assetsInScope.get(scopeId) ?? [];
   }
 
+  /** A region's name: the running plant's own regions, so an imported plant's names show. */
+  regionName(regionId: string): string {
+    return this.regions.find((r) => r.id === regionId)?.name ?? regionId;
+  }
+
   usersWithRole(role: RoleId): User[] {
     return this.users.filter((u) => u.role === role);
   }
@@ -67,7 +80,8 @@ export class World {
 
 export function buildWorld(seed: number, now: number): World {
   const world = new World(seed, now);
-  buildUsers(world);
+  world.regions.push(...REGIONS.map((r) => ({ id: r.id, name: r.name })));
+  buildUsers(world, SITES);
   buildHierarchy(world, now);
   assignFaults(world, now);
   addPlantScenery(world, now);
@@ -76,10 +90,10 @@ export function buildWorld(seed: number, now: number): World {
 
 // ─── People ───────────────────────────────────────────────────────────────────
 
-function buildUsers(world: World): void {
+function buildUsers(world: World, sites: readonly Pick<SiteDef, "code" | "regionId">[]): void {
   const rng = Rng.for(world.seed, "users");
   const used = new Set<string>();
-  const regionIds = REGIONS.map((r) => r.id);
+  const regionIds = world.regions.map((r) => r.id);
   let n = 1;
   for (const role of RoleId.options) {
     for (let i = 0; i < 4; i++) {
@@ -88,7 +102,7 @@ function buildUsers(world: World): void {
       while (used.has(name));
       used.add(name);
       const regionId = regionIds[i % regionIds.length] as string;
-      const siteIds = SITES.filter((s) => s.regionId === regionId).map((s) => s.code);
+      const siteIds = sites.filter((s) => s.regionId === regionId).map((s) => s.code);
       world.users.push({
         id: `U-${String(n++).padStart(3, "0")}`,
         name,
@@ -124,7 +138,7 @@ function buildHierarchy(world: World, now: number): void {
   const rng = Rng.for(world.seed, "assets");
   addNode(world, ENTERPRISE_SCOPE, "enterprise", "Enterprise", null);
 
-  for (const region of REGIONS) {
+  for (const region of world.regions) {
     addNode(world, region.id, "region", region.name, ENTERPRISE_SCOPE);
   }
 
@@ -133,26 +147,34 @@ function buildHierarchy(world: World, now: number): void {
     if (!world.nodes.has(buId)) addNode(world, buId, "business_unit", def.businessUnit, def.regionId);
     addNode(world, def.code, "site", def.name, buId);
 
-    const siteRecord: SiteRecord = {
-      def,
-      seed: hashString(`${world.seed}:${def.code}`),
-      site: {
-        id: def.code,
-        name: def.name,
-        regionId: def.regionId,
-        businessLine: def.businessLine,
-        timezone: def.timezone,
-        location: { lat: def.lat, lon: def.lon },
-        // Both replaced per moment by the snapshot:
-        health: "healthy",
-        healthCounts: { healthy: 0, watch: 0, degraded: 0, warning: 0, critical: 0, offline: 0, maintenance: 0 },
-      },
-    };
-    world.sites.set(def.code, siteRecord);
+    const siteRecord = addSite(world, def);
     buildSiteAssets(world, siteRecord, rng, now);
   }
+  indexScopes(world);
+}
 
-  // Index: for each node, every asset beneath it.
+function addSite(world: World, def: SiteDef): SiteRecord {
+  const siteRecord: SiteRecord = {
+    def,
+    seed: hashString(`${world.seed}:${def.code}`),
+    site: {
+      id: def.code,
+      name: def.name,
+      regionId: def.regionId,
+      businessLine: def.businessLine,
+      timezone: def.timezone,
+      location: { lat: def.lat, lon: def.lon },
+      // Both replaced per moment by the snapshot:
+      health: "healthy",
+      healthCounts: { healthy: 0, watch: 0, degraded: 0, warning: 0, critical: 0, offline: 0, maintenance: 0 },
+    },
+  };
+  world.sites.set(def.code, siteRecord);
+  return siteRecord;
+}
+
+/** For each node, every asset beneath it. */
+function indexScopes(world: World): void {
   for (const asset of world.assets.values()) {
     for (const scopeId of asset.scopeIds) {
       const list = world.assetsInScope.get(scopeId) ?? [];
@@ -223,6 +245,8 @@ interface NewAsset {
   parentAssetId: string | null;
   scopeIds: Set<string>;
   location: { lat: number; lon: number };
+  /** For a plant imported from a workbook: its own details and sensors replace the generated ones. */
+  imported?: { asset: ImportedAsset; sensors: readonly ImportedSensor[] };
 }
 
 function makeAsset(world: World, site: SiteRecord, rng: Rng, now: number, a: NewAsset): AssetRecord {
@@ -263,9 +287,29 @@ function makeAsset(world: World, site: SiteRecord, rng: Rng, now: number, a: New
     },
   };
 
-  for (const template of TAG_TEMPLATES[a.assetClass]) {
+  if (a.imported) {
+    // The random draws above still happen, so the rest of the plant comes out the same either way.
+    const m = a.imported.asset;
+    Object.assign(asset.data, {
+      name: m.name,
+      manufacturer: m.manufacturer ?? "",
+      model: m.model ?? "",
+      serialNumber: m.serialNumber ?? "",
+      criticality: m.criticality,
+      ...(m.commissioned ? { commissionedAt: iso(Date.parse(`${m.commissioned}T00:00:00Z`)) } : {}),
+    });
+  }
+
+  const sources = a.imported
+    ? a.imported.sensors.map((s) => importedTag(s, a.assetClass))
+    : TAG_TEMPLATES[a.assetClass].map((template) => ({
+        id: `${a.id}.${template.name}`,
+        template,
+        limits: null,
+        description: template.description,
+      }));
+  for (const { id, template, limits, description } of sources) {
     const base = template.scaled ? template.base * a.scale : template.base;
-    const id = `${a.id}.${template.name}`;
     const tag: TagRecord = {
       asset,
       template,
@@ -276,9 +320,9 @@ function makeAsset(world: World, site: SiteRecord, rng: Rng, now: number, a: New
         id,
         assetId: a.id,
         name: template.name,
-        description: template.description,
+        description,
         quantity: template.quantity,
-        limits: limitsFor(template, base),
+        limits: limits ?? limitsFor(template, base),
       },
     };
     asset.tags.push(tag);
@@ -314,11 +358,16 @@ const DQ_FLAGS: readonly (readonly [DataQualityFlag["code"], string])[] = [
   ["stale_data", "Last update older than expected scan rate"],
 ];
 
-function assignFaults(world: World, now: number): void {
+/** `needSignals`: only faults the asset has a sensor to show (an imported asset may lack some). */
+function assignFaults(world: World, now: number, needSignals = false): void {
   const rng = Rng.for(world.seed, "faults");
   for (const asset of world.assets.values()) {
     if (asset.data.id === STORYLINE_ASSET_ID || asset.staticStatus !== "normal") continue;
-    const candidates = FAULT_TYPES.filter((f) => f.appliesTo.includes(asset.data.assetClass));
+    const candidates = FAULT_TYPES.filter(
+      (f) =>
+        f.appliesTo.includes(asset.data.assetClass) &&
+        (!needSignals || f.effects.some((e) => asset.tags.some((t) => t.template.name === e.tag))),
+    );
     if (candidates.length === 0) continue;
     const rate = asset.data.assetClass === "pv_string" ? FAULT_RATE_STRINGS : FAULT_RATE;
     if (!rng.chance(rate)) continue;
@@ -386,4 +435,122 @@ function makeDqFlag(rng: Rng, asset: AssetRecord, type: FaultType): DataQualityF
 export function round(value: number, decimals: number): number {
   const f = 10 ** decimals;
   return Math.round(value * f) / f;
+}
+
+// ─── A plant imported from a workbook ─────────────────────────────────────────
+
+const PROFILE: Record<BusinessLine, SiteProfile> = { oil_gas: "baseload", gas_to_power: "dispatch", solar: "solar" };
+
+/** The site's offset from UTC at `now`, from its IANA time zone (e.g. "GMT-06:00" → −6). */
+export function utcOffsetHours(timeZone: string, now: number): number {
+  const name = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
+    .formatToParts(new Date(now))
+    .find((p) => p.type === "timeZoneName")?.value;
+  const m = /GMT([+-])(\d{2}):(\d{2})/.exec(name ?? "");
+  return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) + Number(m[3]) / 60) : 0;
+}
+
+/** The simulation's model for this signal on this kind of equipment, if it has one. */
+export function matchTemplate(assetClass: AssetClass, signal: string, quantity: ImportedSensor["quantity"]): TagTemplate | undefined {
+  return TAG_TEMPLATES[assetClass].find((t) => t.name === signal && t.quantity === quantity);
+}
+
+/**
+ * A signal the simulation has no model for: a steady value with a little noise, set inside its
+ * limits (between the low and high alerts, or just short of the one given).
+ */
+function steadyTemplate(s: ImportedSensor): TagTemplate {
+  const l = s.limits;
+  const low = l.lowAlert ?? l.lowAlarm ?? l.lowTrip;
+  const high = l.highAlert ?? l.highAlarm ?? l.highTrip;
+  const base =
+    low !== undefined && high !== undefined
+      ? (low + high) / 2
+      : high !== undefined
+        ? high > 0
+          ? high * 0.8
+          : high - 1
+        : low !== undefined
+          ? low > 0
+            ? low * 1.25
+            : low + 1
+          : 0;
+  return { name: s.signal, description: s.description ?? s.signal, quantity: s.quantity, base: round(base, 4), idle: "hold", noise: 0.01 };
+}
+
+function importedTag(s: ImportedSensor, assetClass: AssetClass) {
+  const model = matchTemplate(assetClass, s.signal, s.quantity);
+  const hasLimits = Object.keys(s.limits).length > 0;
+  return {
+    id: s.tagId,
+    template: model ?? steadyTemplate(s),
+    // The plant's own limits win; with none, a modelled signal keeps the simulation's.
+    limits: hasLimits ? s.limits : model ? null : {},
+    description: s.description ?? model?.description ?? s.signal,
+  };
+}
+
+/**
+ * Builds the world from an imported plant: its regions, sites, areas, assets and sensors, with
+ * readings simulated (modelled signals realistically, others as steady values) and faults
+ * developing on the assets that have the sensors to show them. Same plant + seed + time → same world.
+ * The plant must already have passed checkPlantDefinition.
+ */
+export function buildImportedWorld(plant: PlantDefinition, seed: number, now: number): World {
+  const world = new World(seed, now);
+  const regionNames = [...new Set(plant.sites.map((s) => s.region))];
+  regionNames.forEach((name, i) => world.regions.push({ id: importedRegionId(i), name }));
+  const defs: SiteDef[] = plant.sites.map((s) => ({
+    code: s.siteId,
+    name: s.name,
+    regionId: importedRegionId(regionNames.indexOf(s.region)),
+    businessUnit: s.businessUnit,
+    businessLine: s.category,
+    timezone: s.timezone,
+    utcOffsetHours: utcOffsetHours(s.timezone, now),
+    lat: s.latitude,
+    lon: s.longitude,
+    // No climate data in the workbook: cooler towards the poles, moderately cloudy.
+    meanTempC: Math.round(Math.min(30, Math.max(-5, 30 - 0.5 * Math.abs(s.latitude)))),
+    cloudiness: 0.3,
+    profile: PROFILE[s.category],
+    areas: [],
+  }));
+  buildUsers(world, defs);
+
+  const rng = Rng.for(world.seed, "assets");
+  const sensorsOf = new Map<string, ImportedSensor[]>();
+  for (const s of plant.sensors) sensorsOf.set(s.assetId, [...(sensorsOf.get(s.assetId) ?? []), s]);
+
+  addNode(world, ENTERPRISE_SCOPE, "enterprise", "Enterprise", null);
+  for (const region of world.regions) addNode(world, region.id, "region", region.name, ENTERPRISE_SCOPE);
+  for (const def of defs) {
+    const buId = importedBusinessUnitId(def.regionId, def.businessUnit);
+    if (!world.nodes.has(buId)) addNode(world, buId, "business_unit", def.businessUnit, def.regionId);
+    addNode(world, def.code, "site", def.name, buId);
+    const site = addSite(world, def);
+    const ancestors = ancestorIds(world, def.code);
+    for (const area of plant.areas) if (area.siteId === def.code) addNode(world, area.areaId, "area", area.name, def.code);
+
+    // Whole equipment first, so each part's parent is already in the tree.
+    const here = plant.assets.filter((a) => a.siteId === def.code);
+    for (const m of [...here.filter((a) => a.parentAssetId === null), ...here.filter((a) => a.parentAssetId !== null)]) {
+      addNode(world, m.assetId, m.parentAssetId ? "component" : "equipment", m.name, m.parentAssetId ?? m.areaId, m.assetId);
+      const asset = makeAsset(world, site, rng, now, {
+        id: m.assetId,
+        assetClass: m.assetClass,
+        areaId: m.areaId,
+        scale: 1,
+        parentAssetId: m.parentAssetId,
+        scopeIds: new Set([...ancestors, m.areaId, ...(m.parentAssetId ? [m.parentAssetId] : []), m.assetId]),
+        location: { lat: round(def.lat + rng.between(-0.01, 0.01), 5), lon: round(def.lon + rng.between(-0.01, 0.01), 5) },
+        imported: { asset: m, sensors: sensorsOf.get(m.assetId) ?? [] },
+      });
+      world.assets.set(m.assetId, asset);
+    }
+  }
+  indexScopes(world);
+  assignFaults(world, now, true);
+  addPlantScenery(world, now);
+  return world;
 }
