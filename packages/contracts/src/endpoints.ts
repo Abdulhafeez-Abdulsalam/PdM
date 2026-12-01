@@ -37,7 +37,9 @@ import {
   SetScheduleActiveRequest,
 } from "./report-schedules";
 import { AddCommentRequest, AssetComment, AssetDocument, RelatedAssets } from "./asset-info";
-import { Asset, AssetListParams } from "./assets";
+import { Asset, AssetCategoriesParams, AssetCategoriesResponse, AssetListParams } from "./assets";
+import { PlantExport, PlantExportParams } from "./plant-workbook";
+import { ImportPlantRequest, PlantInfo, PlantPreview } from "./plant-import";
 import { FleetCompareRequest, FleetCompareResponse } from "./comparison";
 import { AssetPerformance, PowerOperations, PowerOperationsRequest, TurbineTrend, TurbineTrendRequest } from "./operations";
 import { SolarOperations, SolarOperationsRequest } from "./solar";
@@ -131,6 +133,8 @@ export interface EndpointDef<I extends z.ZodType = z.ZodType, O extends z.ZodTyp
   description: string;
   input: I;
   output: O;
+  /** Largest request body the server accepts for this endpoint, when it needs more than the default 1 MiB. */
+  maxBodyBytes?: number;
 }
 
 /** Identity helper: keeps each endpoint's exact input/output types instead of widening them. */
@@ -192,6 +196,13 @@ export const endpoints = {
     description: "Asset registry with filters, sorting and paging",
     input: AssetListParams,
     output: page(Asset),
+  }),
+  "assets.categories": endpoint({
+    method: "GET",
+    path: "/assets/categories",
+    description: "Assets grouped into the three categories (oil & gas, gas-to-power, solar): sites, areas and counts by class",
+    input: AssetCategoriesParams,
+    output: AssetCategoriesResponse,
   }),
   "assets.get": endpoint({
     method: "GET",
@@ -378,6 +389,43 @@ export const endpoints = {
     description: "Data quality over the last 24 hours: completeness, gaps, flatlined and bad-quality tags, by site",
     input: DataQualityRequest,
     output: DataQualityOverview,
+  }),
+  "data.export": endpoint({
+    method: "GET",
+    path: "/data/export",
+    description: "Every sheet of the plant workbook, filled from the plant as it is now (for the Excel download)",
+    input: PlantExportParams,
+    output: PlantExport,
+  }),
+  "data.plant": endpoint({
+    method: "GET",
+    path: "/data/plant",
+    description: "Which plant PdM is running on: the demo plant, or one imported from a workbook",
+    input: none,
+    output: PlantInfo,
+  }),
+  "data.previewPlant": endpoint({
+    method: "POST",
+    path: "/data/plant/preview",
+    description: "Checks a plant read from a workbook and says what it would bring in. Changes nothing",
+    input: ImportPlantRequest,
+    output: PlantPreview,
+    maxBodyBytes: 16 * 1024 * 1024,
+  }),
+  "data.importPlant": endpoint({
+    method: "POST",
+    path: "/data/plant/import",
+    description: "Replace the running plant with one imported from a workbook (System Admin)",
+    input: ImportPlantRequest,
+    output: PlantInfo,
+    maxBodyBytes: 16 * 1024 * 1024,
+  }),
+  "data.resetPlant": endpoint({
+    method: "POST",
+    path: "/data/plant/reset",
+    description: "Go back to the demo plant (System Admin)",
+    input: none,
+    output: PlantInfo,
   }),
   "data.tags": endpoint({
     method: "GET",
@@ -869,7 +917,11 @@ export function pathParams(path: string): string[] {
 }
 
 /** POSTs that only read: they're POSTs because the request can be long (many tags), nothing more. */
-const READS_SENT_AS_POST: ReadonlySet<EndpointName> = new Set<EndpointName>(["timeseries.history", "timeseries.latest"]);
+const READS_SENT_AS_POST: ReadonlySet<EndpointName> = new Set<EndpointName>([
+  "timeseries.history",
+  "timeseries.latest",
+  "data.previewPlant",
+]);
 
 /** Personal housekeeping: kept across restarts, but not a change to the plant, so not audited. */
 const PERSONAL: ReadonlySet<EndpointName> = new Set<EndpointName>(["notifications.markRead", "notifications.snooze"]);

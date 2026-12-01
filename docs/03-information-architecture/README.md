@@ -63,6 +63,7 @@ Phase tags show when each page is built. 🟢 = Phase 1.
 ├─ MONITOR
 │  ├─ /command-center               🟢 Command Center (role-specific widget layout)
 │  ├─ /assets                       🟢 Asset registry — tree · table · cards · map views
+│  │  ├─ /assets/categories         🟢 Assets by category — oil & gas, gas-to-power, solar → sites → areas
 │  │  ├─ /assets/compare            P2 Fleet comparison
 │  │  ├─ /assets/watchlist          🟢 My watchlist
 │  │  └─ /assets/:assetId           🟢 Asset 360

@@ -15,6 +15,7 @@ It runs **entirely in your browser** on a simulated plant: no server, account or
 - **Turn a warning into a repair**: an alarm becomes an assigned work order in two clicks, through planning, scheduling and a field technician's safety-checked job, which keeps what was typed even when the connection drops.
 - **Learn from failures**: reliability KPIs (MTBF, MTTR), Weibull analysis, a risk matrix, FMEA and root-cause analysis.
 - **Run the rest of maintenance**: PM programmes, spare parts, permits and incidents, emissions, costs, reports and shift handovers, data quality, and administration, with tables you can export to CSV or Excel, and reports on a schedule.
+- **Run it on your own plant**: see the equipment by category (oil & gas, gas-to-power, solar), download the plant as Excel or a blank template, and upload a filled-in template to run PdM on your own sites and equipment, with every problem in the file pointed out by sheet, row and column ([ADR-0020](docs/adr/0020-importing-a-plant-from-the-workbook.md)).
 - **Ask**: a copilot answers questions about the plant from its own data, citing where each answer came from, within what your role may see.
 
 Eleven roles, from executive to field technician, each with their own home page and only the actions their role allows. Three themes: light, dark, and a low-glare **control room** theme. Every screen works with the keyboard and at phone width.

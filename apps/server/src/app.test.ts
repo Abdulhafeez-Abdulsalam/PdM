@@ -1,5 +1,14 @@
 import { ApiRequestError, HttpTransport, createApiClient, createSessionClient } from "@pdm/api-client";
-import { LIVE_CLOSE_SIGNED_OUT, endpoints, type LiveFrame, type RoleId, type ServerMessage, type SimulationStatus } from "@pdm/contracts";
+import {
+  LIVE_CLOSE_SIGNED_OUT,
+  PLANT_WORKBOOK,
+  checkPlantWorkbook,
+  endpoints,
+  type LiveFrame,
+  type RoleId,
+  type ServerMessage,
+  type SimulationStatus,
+} from "@pdm/contracts";
 import { createMockBackend } from "@pdm/mock-data";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -458,5 +467,57 @@ describe("running it properly (ADR-0017)", () => {
       signInAttemptsPerMinute: 10,
     });
     expect(loadConfig({ COOKIE_SECURE: "true", PORT: "8080" })).toMatchObject({ port: 8080, cookieSecure: true });
+  });
+});
+
+describe("importing a plant over HTTP", () => {
+  const folder = mkdtempSync(join(tmpdir(), "pdm-import-"));
+  const file = join(folder, "pdm.sqlite");
+  const realNow = () => START;
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+  const start = async () => {
+    const db = openDatabase(file);
+    const opened = openPlant(db, { seed: 42, realNow });
+    const server = buildServer({ backend: opened.backend, db });
+    const base = await server.listen({ port: 0, host: "127.0.0.1" });
+    return { ...opened, base, stop: async () => (await server.close(), db.close()) };
+  };
+
+  /** The demo plant's own export, renamed so it's clearly a different plant: ~10,000 sensors. */
+  const bigPlant = () => {
+    const data = makeBackend().request("data.export", {});
+    const sheets = Object.fromEntries(
+      PLANT_WORKBOOK.filter((s) => s.supplied).map((s) => [
+        s.name,
+        { headers: s.columns.map((c) => c.key), rows: data.sheets[s.id].map((cells, i) => ({ row: i + 2, cells })) },
+      ]),
+    );
+    const { plant } = checkPlantWorkbook({ sheets }, "acme.xlsx");
+    return { ...plant!, sites: plant!.sites.map((s) => ({ ...s, name: `Acme ${s.name}` })) };
+  };
+
+  it("lets only a System Admin import, takes a plant bigger than 1 MiB, and keeps it after a restart", async () => {
+    const first = await start();
+    const as = async (role: RoleId) =>
+      createApiClient(new HttpTransport({ baseUrl: first.base, live: false, fetch: (await signIn(first.base, role)).fetch }));
+    const plant = bigPlant();
+    expect(JSON.stringify({ plant }).length).toBeGreaterThan(1024 * 1024);
+
+    const manager = await as("plant_manager");
+    expect((await manager.request("data.previewPlant", { plant })).ok).toBe(true); // checking is for everyone
+    await expect(manager.request("data.importPlant", { plant })).rejects.toMatchObject({ code: "forbidden" });
+    const imported = await (await as("system_admin")).request("data.importPlant", { plant });
+    expect(imported).toMatchObject({ source: "imported", name: "acme.xlsx", summary: { assets: plant.assets.length } });
+    expect((await manager.request("hierarchy.node", { nodeId: "CBC" })).name).toBe("Acme Coastal Bend CCGT");
+    await first.stop();
+
+    const second = await start();
+    try {
+      expect(second.replayed).toBe(1);
+      expect(second.backend.request("data.plant", {})).toEqual(imported);
+      expect(second.backend.request("hierarchy.node", { nodeId: "CBC" }).name).toBe("Acme Coastal Bend CCGT");
+    } finally {
+      await second.stop();
+    }
   });
 });

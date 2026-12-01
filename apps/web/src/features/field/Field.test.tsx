@@ -124,6 +124,17 @@ describe("field task", () => {
     expect(sessionStorage.length).toBe(0);
   });
 
+  it("fills in the hours worked from the simulation's clock, not the computer's", async () => {
+    // The simulation here is frozen at TEST_START; the computer's clock is weeks later. Hours
+    // worked out from the computer's clock came to over a thousand, and the close-out refused them.
+    const job = myJob("in_progress");
+    const started = [...job.history].reverse().find((e) => e.to === "in_progress")!;
+    const expected = Math.max(0.5, Math.round(((TEST_START - Date.parse(started.at)) / 3_600_000) * 2) / 2);
+    renderApp(`/field/tasks/${job.id}`);
+    await screen.findByRole("button", { name: "Complete job" });
+    await waitFor(() => expect(screen.getByLabelText(/Hours worked/)).toHaveValue(String(expected)));
+  });
+
   it("is read-only for roles that don't do the work", async () => {
     usePreferences.setState({ role: "plant_manager" });
     const job = myJob("approved");

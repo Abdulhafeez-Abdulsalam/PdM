@@ -15,6 +15,7 @@
 import { STORYLINE_PHASES, type StorylinePhase, type StorylineStatus, type TimelineEvent } from "@pdm/contracts";
 import { faultTypeById } from "./catalog/fault-types";
 import { STORYLINE_ASSET_ID } from "./catalog/sites";
+import { ApiFailure } from "./errors";
 import { DAY, iso } from "./clock";
 import type { Fault } from "./model";
 import { predictionId, type PredictionOverlay } from "./snapshot";
@@ -52,7 +53,8 @@ export class Storyline {
 
   start(now: number): void {
     const asset = this.world.assets.get(STORYLINE_ASSET_ID);
-    if (!asset) throw new Error(`Storyline asset ${STORYLINE_ASSET_ID} missing`);
+    if (!asset)
+      throw new ApiFailure("bad_request", `The demo storyline needs gas turbine ${STORYLINE_ASSET_ID}, which isn't in this plant`);
     for (const f of this.world.faultsOf(STORYLINE_ASSET_ID)) if (f.resolvedAt === null) f.resolvedAt = now;
     const fault = this.world.addFault({
       type: faultTypeById("compressor_fouling"),

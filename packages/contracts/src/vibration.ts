@@ -105,7 +105,8 @@ export const Vibration = z.object({
   vanes: z.number().int().nullable(),
   fMaxHz: z.number(),
   lines: z.number().int(),
-  limits: z.object({ alert: z.number(), alarm: z.number(), trip: z.number() }),
+  /** null where the sensor has no such limit. */
+  limits: z.object({ alert: z.number().nullable(), alarm: z.number().nullable(), trip: z.number().nullable() }),
   /** Weekly measurements, oldest first; the last is now. */
   slices: z.array(VibrationSlice),
   /** Journal-bearing machines only, at the latest running slice. */

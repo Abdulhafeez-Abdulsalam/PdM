@@ -248,13 +248,14 @@ export class HseStore {
 
   private seedMocs(now: number): Moc[] {
     if (this.mocs) return this.mocs;
-    const first = (cls: AssetClass, preferred?: string) =>
-      (preferred && this.world.assets.get(preferred)) || [...this.world.assets.values()].find((a) => a.data.assetClass === cls)!;
+    // An imported plant may have none of a class: that change request is then left out.
+    const first = (cls: AssetClass, preferred?: string): AssetRecord | undefined =>
+      (preferred && this.world.assets.get(preferred)) || [...this.world.assets.values()].find((a) => a.data.assetClass === cls);
     const engineer = this.world.usersWithRole("reliability_engineer")[0]?.id ?? "system";
     const officer = this.world.usersWithRole("hse_officer")[0]?.id ?? "system";
     const planner = this.world.usersWithRole("maintenance_planner")[0]?.id ?? "system";
     const seeds: {
-      asset: AssetRecord;
+      asset: AssetRecord | undefined;
       kind: Moc["kind"];
       risk: Moc["risk"];
       title: string;
@@ -319,33 +320,35 @@ export class HseStore {
         daysAgo: 30,
       },
     ];
-    this.mocs = seeds.map((s) => {
-      const proposedAt = now - s.daysAgo * DAY;
-      const history: Moc["history"] = [{ at: iso(proposedAt), by: engineer, to: "proposed", note: null }];
-      s.path.forEach(([to, by], i) =>
-        history.push({
-          at: iso(proposedAt + (i + 1) * 2 * DAY),
-          by,
-          to,
-          note: to === "rejected" ? "Wall thickness survey due first" : null,
-        }),
-      );
-      const last = history.at(-1)!;
-      return {
-        id: `MOC-${String(this.nextMoc++).padStart(4, "0")}`,
-        title: s.title,
-        description: s.description,
-        assetId: s.asset.data.id,
-        siteId: s.asset.data.siteId,
-        kind: s.kind,
-        risk: s.risk,
-        status: last.to,
-        proposedBy: engineer,
-        proposedAt: iso(proposedAt),
-        updatedAt: last.at,
-        history,
-      };
-    });
+    this.mocs = seeds
+      .flatMap((seed) => (seed.asset ? [{ ...seed, asset: seed.asset }] : []))
+      .map((s) => {
+        const proposedAt = now - s.daysAgo * DAY;
+        const history: Moc["history"] = [{ at: iso(proposedAt), by: engineer, to: "proposed", note: null }];
+        s.path.forEach(([to, by], i) =>
+          history.push({
+            at: iso(proposedAt + (i + 1) * 2 * DAY),
+            by,
+            to,
+            note: to === "rejected" ? "Wall thickness survey due first" : null,
+          }),
+        );
+        const last = history.at(-1)!;
+        return {
+          id: `MOC-${String(this.nextMoc++).padStart(4, "0")}`,
+          title: s.title,
+          description: s.description,
+          assetId: s.asset.data.id,
+          siteId: s.asset.data.siteId,
+          kind: s.kind,
+          risk: s.risk,
+          status: last.to,
+          proposedBy: engineer,
+          proposedAt: iso(proposedAt),
+          updatedAt: last.at,
+          history,
+        };
+      });
     return this.mocs;
   }
 

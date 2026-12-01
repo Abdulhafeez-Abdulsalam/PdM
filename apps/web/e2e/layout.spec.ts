@@ -51,6 +51,8 @@ const SCREENS: [url: string, role: Role][] = [
   ["/predictive/what-if", "reliability_engineer"],
   ["/alarms/analytics", "control_room_operator"],
   ["/assets/compare?class=pump&measure=anomaly", "reliability_engineer"],
+  ["/assets/categories", "plant_manager"],
+  ["/assets?category=oil_gas", "reliability_engineer"],
 ];
 
 test.use({ viewport: { width: 375, height: 812 } });

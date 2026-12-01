@@ -340,12 +340,16 @@
     "col": {
       "asset": "Asset",
       "class": "Type",
+      "category": "Category",
       "site": "Site",
       "health": "Health",
       "status": "Status",
       "criticality": "Criticality",
       "rul": "Remaining life"
     },
+    "categories": "Categories",
+    "allCategories": "All ({{count}})",
+    "categoryOption": "{{name}} ({{count}})",
     "tabsLabel": "Asset sections",
     "tabs": {
       "overview": "Overview",
@@ -776,7 +780,33 @@
   "assetsNav": {
     "label": "Asset pages",
     "registry": "Asset registry",
+    "categories": "By category",
     "compare": "Compare"
+  },
+  "assetCategories": {
+    "title": "Assets by category",
+    "intro": "Every asset in the current scope, grouped into oil & gas, gas-to-power and solar, then by site and area.",
+    "summary": "{{assets}} at {{sites}}",
+    "sites_one": "{{count}} site",
+    "sites_other": "{{count}} sites",
+    "assets_one": "{{formatted}} asset",
+    "assets_other": "{{formatted}} assets",
+    "none": "No {{name}} assets in this scope.",
+    "byClass": "Equipment types",
+    "classCount": "{{name}}: {{count}}",
+    "sitesTable": "{{name}} sites",
+    "col": {
+      "site": "Site",
+      "region": "Region",
+      "businessUnit": "Business unit",
+      "areas": "Areas",
+      "assets": "Assets",
+      "health": "Health"
+    },
+    "areaCount": "{{name}} ({{count}})",
+    "viewAll_one": "View the 1 {{name}} asset",
+    "viewAll_other": "View all {{formatted}} {{name}} assets",
+    "viewSite": "{{count}} assets at {{site}}"
   },
   "compare": {
     "title": "Fleet comparison",
@@ -1191,6 +1221,7 @@
       "audit": "Audit log"
     },
     "col": {
+      "category": "Category",
       "id": "ID",
       "priority": "Priority",
       "asset": "Asset",
@@ -2156,6 +2187,7 @@
       "alarm": "past alarm"
     },
     "limits": "Alert at {{alert}}, alarm at {{alarm}}",
+    "noLimit": "none set",
     "speed": "Running speed",
     "rpm": "{{value}} rpm",
     "speedHz": "{{hz}} Hz: the 1× line",
@@ -2999,6 +3031,90 @@
     }
   },
   "data": {
+    "import": {
+      "title": "Import a filled-in template",
+      "intro": "Upload the template once it’s filled in. PdM checks every sheet and tells you exactly what to fix, by sheet, row and column. When the file is clean, a System Admin can switch PdM to that plant. Its readings are simulated, since no live data feed is connected.",
+      "choose": "Choose a filled-in template (.xlsx)",
+      "checking": "Checking…",
+      "read": {
+        "not_xlsx": "That isn’t an Excel workbook (.xlsx). Save it from Excel as “Excel Workbook” and try again.",
+        "too_big": "That workbook is too large to read.",
+        "damaged": "That file couldn’t be read. It may be damaged; try saving it again from Excel."
+      },
+      "failed": "Something went wrong. Try again.",
+      "ready_zero": "{{file}} is ready to import.",
+      "ready_one": "{{file}} is ready to import (1 warning to look at).",
+      "ready_other": "{{file}} is ready to import ({{count}} warnings to look at).",
+      "notReady_one": "{{file}} has {{count}} problem to fix before it can be imported.",
+      "notReady_other": "{{file}} has {{count}} problems to fix before it can be imported.",
+      "summary": "{{sites}} sites, {{areas}} areas, {{assets}} assets, {{sensors}} sensors",
+      "categoryCount_one": "{{name}}: 1 asset",
+      "categoryCount_other": "{{name}}: {{assets}} assets",
+      "signals": "{{modelled}} sensors have a simulation model (realistic readings and faults); {{steady}} will read a steady value inside their limits.",
+      "use": "Use this plant",
+      "switching": "Switching…",
+      "adminOnly": "Only a System Admin can switch PdM to this plant.",
+      "confirmTitle": "Switch PdM to {{name}}?",
+      "confirmBody": "Work orders, alarms, permits, notes and other records of the current plant start afresh with the new one. People’s accounts and roles and the audit log carry on, and the switch is recorded in the audit log. You can go back to the demo plant at any time.",
+      "done": "PdM now runs on {{name}}: {{summary}}.",
+      "runningOn": "Running on:",
+      "loaded": "imported {{ago}} by {{who}}",
+      "backToDemo": "Back to the demo plant",
+      "backTitle": "Go back to the demo plant?",
+      "backBody": "PdM switches back to the simulated demo plant, starting afresh. The imported plant’s records start afresh too if you import it again; the audit log keeps what happened.",
+      "tableCaption": "Problems found in {{file}}",
+      "showing": "Showing the first {{shown}} of {{total}}.",
+      "downloadProblems": "Download the list (Excel)",
+      "problemsSheet": "Problems",
+      "col": {
+        "severity": "Severity",
+        "sheet": "Sheet",
+        "row": "Row",
+        "column": "Column",
+        "problem": "Problem"
+      },
+      "severity": {
+        "error": "Error",
+        "warning": "Warning"
+      }
+    },
+    "excel": {
+      "title": "Plant data in Excel",
+      "intro": "Download the plant as it is right now, or a blank template that lists exactly what a real plant needs to supply: its sites, areas, assets and sensors.",
+      "exportButton": "Download data: {{scope}}",
+      "templateButton": "Download blank template",
+      "preparing": "Preparing…",
+      "exportDone": "Downloaded {{file}} ({{assets}} assets).",
+      "templateDone": "Downloaded {{file}}.",
+      "failed": "The download couldn’t be prepared. Try again.",
+      "aboutSheet": "About",
+      "instructionsSheet": "Instructions",
+      "sheet": "Sheet",
+      "holds": "What it holds",
+      "rows": "Rows",
+      "export": {
+        "title": "PdM plant data",
+        "simulated": "Simulated demo data: an invented plant, not real equipment.",
+        "scope": "Scope",
+        "asOf": "Plant time (UTC)",
+        "exportedAt": "Exported at (UTC)"
+      },
+      "template": {
+        "title": "PdM plant data template",
+        "intro": "Fill in one sheet per kind of data. Together they describe a plant well enough for PdM to monitor it.",
+        "howTitle": "How to fill it in",
+        "step1": "1. Keep rows 1 and 2 of every sheet as they are: row 1 holds the column names PdM reads, row 2 explains each column.",
+        "step2": "2. Row 3 is an example. Replace it with your first real row, then carry on below it.",
+        "step3": "3. Fill in Sites first, then Areas, Assets and Sensors: each sheet refers to IDs from the one before (an asset’s site_id must be a site_id on the Sites sheet).",
+        "step4": "4. Columns with a drop-down only accept the values in the list. Dates are YYYY-MM-DD; decimals use a full stop.",
+        "step5": "5. Sensor values and limits must be in the standard unit for their quantity (table below).",
+        "required": "Required.",
+        "optional": "Optional.",
+        "pick": "Pick from the list.",
+        "quantity": "Quantity",
+        "unit": "Standard unit"
+      }
+    },
     "intro": "Where the data comes from, and whether it can be trusted. Every prediction is only as good as the readings under it.",
     "tagsIntro": "Every measured signal (tag) with its limits, latest reading and any data-quality issue.",
     "nav": {

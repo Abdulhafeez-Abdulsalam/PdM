@@ -27,5 +27,6 @@ Rules:
 | [0017](0017-running-the-server.md) | Running the server properly | Accepted |
 | [0018](0018-ci-on-github-actions.md) | Continuous integration on GitHub Actions | Accepted |
 | [0019](0019-component-catalogue.md) | A component catalogue with Storybook, checked in every theme | Accepted |
+| [0020](0020-importing-a-plant-from-the-workbook.md) | Importing a plant from the plant workbook | Accepted |
 
 Template for new ADRs: [template.md](template.md).

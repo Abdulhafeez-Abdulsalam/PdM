@@ -36,6 +36,7 @@ test.beforeAll(async ({ browser }) => {
 const SCREENS: [name: string, url: (ids: Ids) => string, role: Role][] = [
   ["Command Center", () => "/command-center", "plant_manager"],
   ["Asset registry", () => "/assets", "reliability_engineer"],
+  ["Assets by category", () => "/assets/categories", "plant_manager"],
   ["Fleet comparison", () => "/assets/compare?class=pump&measure=anomaly", "reliability_engineer"],
   ["Asset 360: overview", () => "/assets/CBC-GT-101", "reliability_engineer"],
   ["Asset 360: telemetry", () => "/assets/CBC-GT-101/telemetry", "reliability_engineer"],

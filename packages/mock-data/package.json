@@ -13,6 +13,7 @@
     "test": "vitest run --exclude src/inspect.test.ts",
     "test:watch": "vitest --exclude src/inspect.test.ts",
     "inspect": "vitest run src/inspect.test.ts --silent=false",
+    "export:assets": "vitest run src/categories.test.ts -u",
     "lint": "eslint ."
   },
   "dependencies": {

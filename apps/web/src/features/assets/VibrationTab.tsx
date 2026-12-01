@@ -152,7 +152,9 @@ type Amp = (a: number) => string;
 function Facts({ v, slice, amp }: { v: Vibration; slice: VibrationSlice; amp: Amp }) {
   const { t } = useTranslation();
   const overall = slice.overall!;
-  const state = overall >= v.limits.alarm ? "alarm" : overall >= v.limits.alert ? "alert" : "normal";
+  const above = (limit: number | null) => limit !== null && overall >= limit;
+  const state = above(v.limits.alarm) ? "alarm" : above(v.limits.alert) ? "alert" : "normal";
+  const shown = (limit: number | null) => (limit === null ? t("vibration.noLimit") : amp(limit));
   const g = v.bearing.geometry;
   const o = g && bearingOrders(g);
   return (
@@ -163,7 +165,7 @@ function Facts({ v, slice, amp }: { v: Vibration; slice: VibrationSlice; amp: Am
           <span className="text-xl font-semibold tabular-nums">{amp(overall)}</span>{" "}
           <span className={cx(state !== "normal" && "font-semibold text-health-warning")}>{t(`vibration.state.${state}`)}</span>
         </dd>
-        <dd className="text-xs text-fg-muted">{t("vibration.limits", { alert: amp(v.limits.alert), alarm: amp(v.limits.alarm) })}</dd>
+        <dd className="text-xs text-fg-muted">{t("vibration.limits", { alert: shown(v.limits.alert), alarm: shown(v.limits.alarm) })}</dd>
       </div>
       <div>
         <dt className="text-xs text-fg-muted">{t("vibration.speed")}</dt>
