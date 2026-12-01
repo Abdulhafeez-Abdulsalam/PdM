@@ -8,7 +8,7 @@
  * Everything typed is kept in the tab (draft.ts), and submitting waits for a connection
  * (acceptance criterion D).
  */
-import { useApiQuery, useConnectionState } from "@pdm/api-client";
+import { useApiQuery, useConnectionState, useSimulationStatus } from "@pdm/api-client";
 import {
   FailureCauseCode,
   FailureModeCode,
@@ -23,14 +23,13 @@ import {
 import { Button, EmptyState, Field, Skeleton, inputClass } from "@pdm/ui";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { CloudOff, History, SearchX, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { makeTimeFormatter } from "../../shared/format";
 import { usePreferences, type UnitSystem } from "../../shared/preferences";
 import { canDo } from "../../shared/roles/roles";
-import { useSimNow } from "../../shared/sim-time";
 import { formatMeasurement, fromDisplay, toDisplay } from "../../shared/units";
 import { PriorityLabel } from "../maintenance/PriorityLabel";
 import { useWorkOrderActions } from "../maintenance/use-work-order-actions";
@@ -96,7 +95,8 @@ function hoursSinceStart(wo: WorkOrder, now: number): string {
   return String(Math.max(0.5, Math.round(((now - Date.parse(started.at)) / 3_600_000) * 2) / 2));
 }
 
-function initialValues(wo: WorkOrder, tagsById: ReadonlyMap<string, Tag>, units: UnitSystem, now: number): TaskValues {
+/** `simNow`: the simulation's time, or null while it isn't known yet (the hours are filled in later). */
+function initialValues(wo: WorkOrder, tagsById: ReadonlyMap<string, Tag>, units: UnitSystem, simNow: number | null): TaskValues {
   const checks: Record<string, boolean> = {};
   const readings: Record<string, string> = {};
   for (const item of wo.checklist) {
@@ -114,7 +114,7 @@ function initialValues(wo: WorkOrder, tagsById: ReadonlyMap<string, Tag>, units:
     cause: "6.0",
     remedy: "repair",
     findings: "",
-    laborHours: hoursSinceStart(wo, now),
+    laborHours: simNow === null ? "" : hoursSinceStart(wo, simNow),
     predictionVerdict: "",
   };
 }
@@ -125,7 +125,11 @@ function TaskView({ wo, tags }: { wo: WorkOrder; tags: readonly Tag[] }) {
   const role = usePreferences((p) => p.role);
   const units = usePreferences((p) => p.units);
   const tz = usePreferences((p) => p.timeZone);
-  const { now } = useSimNow();
+  // The simulation's own clock: the job started in simulated time, so the hours worked must be
+  // counted in it too. Not the computer's clock (useSimNow falls back to it until the first status
+  // arrives), which can be weeks away from simulated time, or hours at 60× speed.
+  const status = useSimulationStatus();
+  const simNow = status ? Date.parse(status.simTime) : null;
   const offline = useConnectionState() === "offline";
   const { transition, closeOut } = useWorkOrderActions();
   const tagsById = useMemo(() => new Map(tags.map((tag) => [tag.id, tag])), [tags]);
@@ -139,8 +143,17 @@ function TaskView({ wo, tags }: { wo: WorkOrder; tags: readonly Tag[] }) {
   // Read once, on first render: was something typed here before (a reload, or a lost connection)?
   // Finished work shows what the server recorded, never an old draft.
   const [restored] = useState(() => (finished ? null : readDraft<TaskValues>(draftKey)));
-  const form = useForm<TaskValues>({ defaultValues: restored ?? initialValues(wo, tagsById, units, now) });
+  const form = useForm<TaskValues>({ defaultValues: restored ?? initialValues(wo, tagsById, units, simNow) });
   useKeepDraft(form, draftKey);
+  // If the simulation's time wasn't known on the first render, fill the hours in once it is,
+  // unless the technician has typed something there (or a draft brought hours back).
+  const hoursFilled = useRef(false);
+  useEffect(() => {
+    if (hoursFilled.current || simNow === null || wo.status !== "in_progress") return;
+    hoursFilled.current = true;
+    if (form.getValues("laborHours") === "" && !form.getFieldState("laborHours").isDirty)
+      form.resetField("laborHours", { defaultValue: hoursSinceStart(wo, simNow) });
+  }, [simNow, wo, form]);
   // Re-renders as the technician types, so progress counts and range warnings stay current.
   const values = useWatch({ control: form.control });
   const { errors } = form.formState;
