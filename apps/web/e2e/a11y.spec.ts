@@ -100,6 +100,7 @@ const SCREENS: [name: string, url: (ids: Ids) => string, role: Role][] = [
   ["Management summary report", () => "/reports/management-summary", "plant_manager"],
   ["Report builder", () => "/reports/build?sections=risks,reliability,pm,alarms,inventory", "reliability_engineer"],
   ["Shift handover", () => "/reports/handover", "control_room_operator"],
+  ["Scheduled reports", () => "/reports/schedules", "plant_manager"],
   ["Data sources and quality", () => "/data", "condition_analyst"],
   ["Tag browser", () => "/data/tags?issue=no_data", "condition_analyst"],
   ["Administration", () => "/admin", "system_admin"],
@@ -131,6 +132,30 @@ for (const [name, url, role] of SCREENS) {
     expect(failures).toEqual([]);
   });
 }
+
+test("the on-call list passes axe in every theme", async ({ page }) => {
+  const failures: string[] = [];
+  for (const theme of THEMES) {
+    await open(page, "/alarms", { role: "control_room_operator", theme });
+    await page.locator("summary", { hasText: "On call now" }).click();
+    await expect(page.getByRole("table", { name: "On call now" })).toBeVisible();
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    for (const v of violations) failures.push(`[${theme}] ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+  }
+  expect(failures).toEqual([]);
+});
+
+test("the notification panel passes axe in every theme", async ({ page }) => {
+  const failures: string[] = [];
+  for (const theme of THEMES) {
+    await open(page, "/command-center", { role: "reliability_engineer", theme });
+    await page.getByRole("button", { name: /^Notifications, / }).click();
+    await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    for (const v of violations) failures.push(`[${theme}] ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+  }
+  expect(failures).toEqual([]);
+});
 
 /** The overlays any page can open: the copilot with an answer, the command palette with results, the shortcut sheet. */
 test("copilot, command palette and shortcut sheet pass axe in every theme", async ({ page }) => {

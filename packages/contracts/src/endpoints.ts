@@ -16,9 +16,26 @@ import {
   AlarmAnalyticsRequest,
   AlarmListParams,
   AlarmSummary,
+  EscalateAlarmRequest,
+  OnCall,
+  OnCallRequest,
   ShelveAlarmRequest,
   UnshelveAlarmRequest,
 } from "./alarms";
+import {
+  ExportRecordRequest,
+  MarkNotificationsReadRequest,
+  NotificationList,
+  NotificationListParams,
+  SnoozeNotificationRequest,
+} from "./notifications";
+import {
+  CreateScheduleRequest,
+  DeleteScheduleRequest,
+  ScheduledReport,
+  ScheduledReportList,
+  SetScheduleActiveRequest,
+} from "./report-schedules";
 import { AddCommentRequest, AssetComment, AssetDocument, RelatedAssets } from "./asset-info";
 import { Asset, AssetCategoriesParams, AssetCategoriesResponse, AssetListParams } from "./assets";
 import { PlantExport, PlantExportParams } from "./plant-workbook";
@@ -732,12 +749,82 @@ export const endpoints = {
     input: ShelveAlarmRequest,
     output: Alarm,
   }),
+  "alarms.escalate": endpoint({
+    method: "POST",
+    path: "/alarms/:alarmId/escalate",
+    description: "Move an unanswered alarm to the next person on call",
+    input: EscalateAlarmRequest,
+    output: Alarm,
+  }),
+  "alarms.onCall": endpoint({
+    method: "GET",
+    path: "/alarms/on-call",
+    description: "Who is on call right now, site by site",
+    input: OnCallRequest,
+    output: OnCall,
+  }),
   "alarms.unshelve": endpoint({
     method: "POST",
     path: "/alarms/:alarmId/unshelve",
     description: "Return a shelved alarm to the active list",
     input: UnshelveAlarmRequest,
     output: Alarm,
+  }),
+  "reportSchedules.list": endpoint({
+    method: "GET",
+    path: "/report-schedules",
+    description: "The reports this person has scheduled",
+    input: z.object({}),
+    output: ScheduledReportList,
+  }),
+  "reportSchedules.create": endpoint({
+    method: "POST",
+    path: "/report-schedules",
+    description: "Schedule a report",
+    input: CreateScheduleRequest,
+    output: ScheduledReport,
+  }),
+  "reportSchedules.setActive": endpoint({
+    method: "POST",
+    path: "/report-schedules/:scheduleId/active",
+    description: "Pause or resume a scheduled report",
+    input: SetScheduleActiveRequest,
+    output: ScheduledReport,
+  }),
+  "reportSchedules.delete": endpoint({
+    method: "POST",
+    path: "/report-schedules/:scheduleId/delete",
+    description: "Delete a scheduled report",
+    input: DeleteScheduleRequest,
+    output: z.object({ deleted: z.boolean() }),
+  }),
+  "exports.record": endpoint({
+    method: "POST",
+    path: "/exports",
+    description: "Exported data",
+    input: ExportRecordRequest,
+    output: z.object({ recorded: z.boolean() }),
+  }),
+  "notifications.list": endpoint({
+    method: "GET",
+    path: "/notifications",
+    description: "What needs the attention of the person asking",
+    input: NotificationListParams,
+    output: NotificationList,
+  }),
+  "notifications.markRead": endpoint({
+    method: "POST",
+    path: "/notifications/read",
+    description: "Mark notifications as read",
+    input: MarkNotificationsReadRequest,
+    output: NotificationList,
+  }),
+  "notifications.snooze": endpoint({
+    method: "POST",
+    path: "/notifications/snooze",
+    description: "Hide a notification until later",
+    input: SnoozeNotificationRequest,
+    output: NotificationList,
   }),
   "events.list": endpoint({
     method: "GET",
@@ -836,7 +923,15 @@ const READS_SENT_AS_POST: ReadonlySet<EndpointName> = new Set<EndpointName>([
   "data.previewPlant",
 ]);
 
-/** Does this request change anything? Those are audited, and kept in the server's command log (ADR-0015). */
+/** Personal housekeeping: kept across restarts, but not a change to the plant, so not audited. */
+const PERSONAL: ReadonlySet<EndpointName> = new Set<EndpointName>(["notifications.markRead", "notifications.snooze"]);
+
+/** Does this change belong in the audit log? */
+export function isAudited(name: EndpointName): boolean {
+  return changesThings(name) && !PERSONAL.has(name);
+}
+
+/** Does this request change anything? Those are kept in the server's command log (ADR-0015). */
 export function changesThings(name: EndpointName): boolean {
   return endpoints[name].method === "POST" && !READS_SENT_AS_POST.has(name);
 }

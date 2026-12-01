@@ -7,8 +7,9 @@
 import { useApiQuery } from "@pdm/api-client";
 import { ENTERPRISE_SCOPE, LABOUR_RATE, type EsgIntensity, type KpiKey } from "@pdm/contracts";
 import { Skeleton } from "@pdm/ui";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ReportExportButton, TableExportButton } from "../../shared/export/ExportButton";
 import { formatCurrency, formatNumber, formatProbability } from "../../shared/format";
 import { formatKpiValue } from "../command-center/KpiStrip";
 import type { SectionId } from "./report-defs";
@@ -82,9 +83,13 @@ function Section({
 /** A plain table; the first column labels each row. */
 function Table({ caption, columns, rows, numeric = [] }: { caption: string; columns: string[]; rows: ReactNode[][]; numeric?: boolean[] }) {
   const align = (i: number) => (numeric[i] ? "text-right tabular-nums" : "text-left");
+  const table = useRef<HTMLTableElement>(null);
   return (
     <div className="relative -mx-4 overflow-x-auto print:mx-0 print:overflow-visible">
-      <table className="w-full min-w-[560px] text-sm print:min-w-0">
+      <div className="flex justify-end px-4 pb-1 print:hidden">
+        <TableExportButton what={caption} table={table} />
+      </div>
+      <table ref={table} className="w-full min-w-[560px] text-sm print:min-w-0">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-line text-xs text-fg-muted">
@@ -458,12 +463,16 @@ export function ReportDocument({
   const { t } = useTranslation();
   const node = useApiQuery("hierarchy.node", { nodeId: scopeId });
   const scopeName = scopeId === ENTERPRISE_SCOPE ? t("reports.wholeEnterprise") : (node.data?.name ?? scopeId);
+  const report = useRef<HTMLElement>(null);
   return (
-    <article aria-labelledby="report-title" className="flex flex-col gap-4">
+    <article ref={report} aria-labelledby="report-title" className="flex flex-col gap-4">
       <header className="border-b border-line pb-2">
-        <h2 id="report-title" className="text-xl font-semibold">
-          {title}
-        </h2>
+        <div className="flex items-start justify-between gap-2">
+          <h2 id="report-title" className="text-xl font-semibold">
+            {title}
+          </h2>
+          {sections.length > 0 && <ReportExportButton what={title} report={report} />}
+        </div>
         <p className="text-sm text-fg-muted">
           {t("reports.coverage", {
             scope: scopeName,

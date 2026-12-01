@@ -1,4 +1,4 @@
-# ADR-0018: Importing a plant from the plant workbook
+# ADR-0020: Importing a plant from the plant workbook
 
 - **Status:** Accepted
 - **Date:** 2026-12-01

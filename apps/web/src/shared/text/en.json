@@ -721,6 +721,7 @@
       "flood": "Time in flood (worst control room)",
       "top10": "Share from the top 10 alarms",
       "chattering": "Chattering alarms",
+      "escalated": "Escalated",
       "standing": "Standing alarms (over 24 h)"
     },
     "target": {
@@ -728,6 +729,7 @@
       "flood": "Target < {{max}} % (flood = over {{n}} in 10 min)",
       "top10": "Target ≤ {{max}} %",
       "chattering": "Target 0 (sounding {{count}}+ times in {{minutes}} min)",
+      "escalated": "Moved up the on-call chain",
       "standing": "Target ≤ {{max}}"
     },
     "verdict": {
@@ -1097,12 +1099,19 @@
     "failed": "The work order couldn't be created: {{reason}}"
   },
   "alarmActions": {
+    "escalated": "{{id}} escalated to {{name}}.",
     "acknowledged_one": "Alarm acknowledged.",
     "acknowledged_other": "{{count}} alarms acknowledged.",
     "ackFailed": "Acknowledgement failed — the alarm list has been restored.",
     "shelved": "Shelved: {{message}}",
     "unshelved": "Alarm returned to the active list.",
     "failed": "That didn't work: {{reason}}"
+  },
+  "onCall": {
+    "title": "On call now",
+    "until": "This shift ends {{time}}",
+    "intro": "An urgent alarm nobody answers moves along this chain, from left to right.",
+    "site": "Site"
   },
   "alarmTable": {
     "value": "Value / limit",
@@ -1111,12 +1120,17 @@
     "select": "Select alarm {{id}}",
     "ackSelected_one": "Acknowledge {{count}}",
     "ackSelected_other": "Acknowledge {{count}}",
-    "keyboardHint": "Keyboard: ↑ ↓ to move, A acknowledge, S shelve, W work order.",
+    "keyboardHint": "Keyboard: ↑ ↓ to move, A acknowledge, S shelve, W work order, E escalate.",
     "rowLabel": "{{priority}}: {{message}} on {{asset}}, {{state}}",
     "groupCount_one": "{{count}} alarm",
     "groupCount_other": "{{count}} alarms",
     "chattering": "chattering · {{count}}×/h",
     "standing": "standing > 24 h",
+    "escalated": "escalated to {{name}}",
+    "firstOut_one": "first out · {{count}} followed",
+    "firstOut_other": "first out · {{count}} followed",
+    "followed": "followed {{id}}",
+    "escalateOne": "Escalate {{id}}",
     "hasWorkOrder": "work order raised",
     "shelvedUntil": "shelved · back {{ago}}",
     "ackOne": "Acknowledge {{id}}",
@@ -1125,6 +1139,7 @@
     "woOne": "Create work order from {{id}}"
   },
   "alarmsPage": {
+    "hideFollowers": "Hide follow-on alarms",
     "intro": "Live alarms in the current scope, most urgent first.",
     "views": "View",
     "view": {
@@ -1165,6 +1180,100 @@
       "operator_action": "Operator actions",
       "maintenance": "Maintenance",
       "process": "Process",
+      "prediction": "Predictions"
+    },
+    "lanes": "Event timeline, {{count}} events: {{counts}}. Use the arrow keys to step through them.",
+    "keys": "Click an event to see it. Drag the slider, or hold Ctrl and scroll, to zoom. On the keyboard: ← → step through events, + − zoom, Shift+← → pan, 0 shows everything.",
+    "follows": {
+      "charts": "The charts above zoom with it.",
+      "list": "The list below keeps to the part in view."
+    },
+    "pick": "Pick an event to see what it was.",
+    "selected": "Selected event",
+    "open": {
+      "prediction": "Open the prediction",
+      "maintenance": "Open the work order",
+      "alarm": "See the asset's alarms",
+      "asset": "Open the asset"
+    },
+    "listAll_one": "{{count}} event",
+    "listAll_other": "{{count}} events",
+    "listZoomed_one": "{{count}} event from {{from}} to {{to}}",
+    "listZoomed_other": "{{count}} events from {{from}} to {{to}}",
+    "assetEvents": "Events on the same time axis ({{count}})",
+    "assetEventsZoomed": "Events, and the charts above, from {{from}} to {{to}}"
+  },
+  "export": {
+    "csv": "CSV",
+    "xlsx": "Excel",
+    "namedCsv": "Export {{what}} as CSV",
+    "namedXlsx": "Export {{what}} to Excel",
+    "done_one": "{{count}} row exported.",
+    "done_other": "{{count}} rows exported.",
+    "capped": "The first {{rows}} of {{total}} rows exported: narrow the filters for the rest.",
+    "failed": "The export failed. Nothing was saved.",
+    "yes": "Yes",
+    "what": {
+      "alarms": "Alarms",
+      "assets": "Assets",
+      "workOrders": "Work orders",
+      "tags": "Tags",
+      "audit": "Audit log"
+    },
+    "col": {
+      "category": "Category",
+      "id": "ID",
+      "priority": "Priority",
+      "asset": "Asset",
+      "alarm": "Alarm",
+      "state": "State",
+      "value": "Value",
+      "limit": "Limit",
+      "unit": "Unit",
+      "raised": "Raised (UTC)",
+      "acknowledged": "Acknowledged (UTC)",
+      "firstOut": "First out",
+      "followed": "Followed",
+      "escalatedTo": "Escalated to",
+      "name": "Name",
+      "class": "Class",
+      "site": "Site",
+      "health": "Health",
+      "score": "Health score",
+      "status": "Status",
+      "criticality": "Criticality",
+      "rul": "Remaining life (days)",
+      "number": "Number",
+      "title": "Title",
+      "assignee": "Assigned to",
+      "due": "Due (UTC)",
+      "tag": "Tag",
+      "issue": "Issue",
+      "when": "When (UTC)",
+      "person": "Person",
+      "action": "Action",
+      "target": "Item",
+      "detail": "Detail"
+    }
+  },
+  "notifications": {
+    "title": "Notifications",
+    "open_one": "Notifications, {{count}} unread",
+    "open_other": "Notifications, {{count}} unread",
+    "unread_one": "{{count}} unread notification",
+    "unread_other": "{{count}} unread notifications",
+    "unreadItem": "Unread",
+    "unreadOnly": "Unread only",
+    "markAll": "Mark all as read",
+    "filter": "Show",
+    "snooze": "Snooze 1 hour",
+    "empty": "Nothing needs your attention here.",
+    "kind": {
+      "all": "All",
+      "alarm": "Alarms",
+      "escalation": "Escalations",
+      "report": "Reports",
+      "work_order": "Jobs",
       "prediction": "Predictions"
     }
   },
@@ -2158,6 +2267,13 @@
       "x": "X (µm)",
       "y": "Y (µm)"
     },
+    "cursor": {
+      "spectrumKeys": "Arrow keys move a cursor along the frequencies (Shift for ten lines, Home and End for the ends).",
+      "waterfallKeys": "Arrow keys move a cursor: left and right along the frequencies (Shift for ten lines, Home and End for the ends), up for an older week, down for a newer one.",
+      "waterfall": "{{date}}: {{hz}} Hz, {{amp}}",
+      "orbitKeys": "Arrow keys move a cursor along the shaft's path (Shift for ten points), Page Up and Page Down a whole turn, Home and End to the start and end.",
+      "orbit": "Turn {{turn}} of {{turns}}, {{deg}}° after the once-per-turn mark: X {{x}} µm, Y {{y}} µm"
+    },
     "pkPkX": "Peak to peak, X",
     "pkPkY": "Peak to peak, Y",
     "um": "{{value}} µm",
@@ -2695,6 +2811,37 @@
     }
   },
   "reports": {
+    "schedule": {
+      "intro": "Have a report produced on a schedule. When it's ready, your bell tells you, with a link. The report shows the figures as they are when you open it.",
+      "new": "Schedule a report",
+      "report": "Report",
+      "frequency": "How often",
+      "add": "Schedule it",
+      "scope": "For {{scope}}, the scope chosen at the top of the page.",
+      "yours": "Your scheduled reports",
+      "none": "Nothing scheduled yet",
+      "noneHint": "Pick a report and how often above, and your bell will tell you when it's ready.",
+      "next": "Next run",
+      "last": "Last run",
+      "runs": "Runs",
+      "actions": "Actions",
+      "paused": "Paused",
+      "pause": "Pause",
+      "resume": "Resume",
+      "delete": "Delete",
+      "pauseOne": "Pause {{title}}",
+      "resumeOne": "Resume {{title}}",
+      "deleteOne": "Delete {{title}}",
+      "confirmTitle": "Delete this schedule?",
+      "confirm": "{{title}} will stop being produced. Reports already run stay available in the library.",
+      "created": "Report scheduled.",
+      "failed": "That didn't work: {{reason}}",
+      "every": {
+        "daily": "Every day",
+        "weekly": "Every week",
+        "monthly": "Every 30 days"
+      }
+    },
     "intro": "Ready-made reports, a shift handover and a builder for your own. Every report prints, or saves as a PDF from the print dialog.",
     "reportIntro": "Print it, or choose \"Save as PDF\" in the print dialog. The report covers the scope chosen at the top of the page.",
     "buildIntro": "Pick the sections you need. The report below updates as you go, and the page's address remembers your choice, so you can bookmark it or send it as a link.",
@@ -2702,7 +2849,8 @@
       "label": "Reports pages",
       "library": "Library",
       "handover": "Shift handover",
-      "build": "Build a report"
+      "build": "Build a report",
+      "schedules": "Scheduled"
     },
     "print": "Print or save as PDF",
     "contains": "Contains: {{sections}}",
@@ -3107,6 +3255,7 @@
       "action": {
         "alarm_acknowledge": "Acknowledge alarms",
         "alarm_shelve": "Shelve alarms",
+        "alarm_escalate": "Escalate alarms",
         "alarm_createWorkOrder": "Raise work from an alarm",
         "prediction_feedback": "Give feedback on predictions",
         "prediction_triage": "Triage predictions",
@@ -3126,7 +3275,9 @@
         "handover_note": "Leave handover notes",
         "threshold_edit": "Edit alarm limits",
         "model_approve": "Approve models",
-        "admin_manage": "Manage users and roles"
+        "admin_manage": "Manage users and roles",
+        "data_export": "Export data",
+        "report_schedule": "Schedule reports"
       }
     },
     "hierarchy": {
@@ -3337,6 +3488,8 @@
     "label": "Search pages, assets and actions",
     "placeholder": "Type a page, an asset id or a question…",
     "results": "Results",
+    "count_one": "{{count}} result",
+    "count_other": "{{count}} results",
     "page": "Page",
     "asset": "Asset",
     "copilot": "Copilot",

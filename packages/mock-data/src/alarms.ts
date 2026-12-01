@@ -8,12 +8,16 @@
  */
 import {
   AlarmPriority,
+  BURST_MINUTES,
+  ESCALATION_CHAIN,
+  ESCALATION_MINUTES,
   type Alarm,
   type AlarmAnalytics,
   type AlarmAnalyticsWindow,
   type AlarmKind,
   type AlarmListParams,
   type AlarmState,
+  type OnCall,
   type TagLimits,
   type AlarmSummary,
   type User,
@@ -31,8 +35,15 @@ const PRIORITY_BY_LEVEL: readonly AlarmPriority[] = ["p3", "p2", "p1"];
 const LEVEL_WORDS = ["high", "high-high", "trip"] as const;
 /** Chance of a background alarm starting in any given simulated minute, enterprise-wide. */
 const BACKGROUND_RATE = 0.12;
+/** Chance of a cascade starting in any given simulated minute: one trouble setting off several alarms. */
+const CASCADE_RATE = 1 / 240;
 /** Unacknowledged alarms older than this are treated as already handled when the simulation starts. */
 const INITIAL_AUTO_ACK_AGE = 45 * MINUTE;
+/** How long a simulated operator takes to deal with a nuisance alarm. */
+const DUTY_DELAY_MIN = 5;
+const DUTY_DELAY_SPREAD = 40;
+/** On-call shifts change every 12 hours. */
+const SHIFT = 12 * HOUR;
 const MAX_SHELVE = 24 * HOUR;
 const RETENTION = 7 * DAY;
 /** How much alarm history the analytics page can look back over. */
@@ -104,6 +115,14 @@ export class AlarmEngine {
   /** Cleared alarms (a final state), in the order they returned to normal, to forget after RETENTION. */
   private readonly clearedQueue: { at: number; record: AlarmRecord }[] = [];
   private readonly queued = new WeakSet<AlarmRecord>();
+  /** Nuisance alarms waiting for the simulated operator, by the minute they'll be dealt with. */
+  private readonly duty = new Map<number, AlarmRecord[]>();
+  /** The latest burst on each asset. */
+  private readonly bursts = new Map<string, { members: AlarmRecord[]; last: number }>();
+  /** Urgent alarms to check, by the minute their time at this level of the chain runs out. */
+  private readonly toEscalate = new Map<number, { record: AlarmRecord; level: number }[]>();
+  /** Every step up the on-call chain, for the analytics page. */
+  private readonly escalations: { t: number; assetId: string }[] = [];
   /**
    * Each fault's limit crossings on each tag, with their keys, worked out once and kept until the
    * tag's limits are edited (an edit replaces the limits object). Working them out afresh every
@@ -116,6 +135,7 @@ export class AlarmEngine {
     private readonly chaos: ChaosWindows,
     now: number,
     private readonly onOperatorAction: (alarm: Alarm, title: string, t: number) => void,
+    private readonly onEscalated: (alarm: Alarm, t: number) => void = () => {},
   ) {
     this.bgSeed = hashString(`${world.seed}:alarms`);
     this.operators = world.usersWithRole("control_room_operator");
@@ -143,6 +163,9 @@ export class AlarmEngine {
     this.shelved.clear();
     for (const record of this.records.values()) this.index(record);
     this.processedUntil = now;
+    // The starting conditions set some states directly: time to answer starts from now.
+    this.toEscalate.clear();
+    for (const record of this.records.values()) if (record.alarm.state === "active_unacked") this.scheduleEscalation(record, now);
     this.changed.clear();
   }
 
@@ -162,6 +185,8 @@ export class AlarmEngine {
       this.processBackground(t);
       this.processFaults(t);
       this.processReturns(t);
+      this.processDuty(m, t);
+      this.processEscalations(m, t);
       this.processShelveExpiry(t);
       this.prune(t);
       this.processedUntil = t;
@@ -224,12 +249,116 @@ export class AlarmEngine {
         acknowledgedBy: null,
         returnedToNormalAt: null,
         shelve: null,
+        escalation: null,
+        firstOut: null,
+        followsAlarmId: null,
         workOrderId: null,
         occurrenceCount: input.occurrenceCount ?? 1,
       },
     };
     this.records.set(id, record);
     this.markChanged(record);
+    this.joinBurst(record);
+    // Nobody works alarms in the simulation, so someone on shift deals with the low-priority noise.
+    // Alarms from real faults, and urgent ones, stay for people.
+    if (input.faultId === null && (input.priority === "p3" || input.priority === "p4")) {
+      const at = Math.floor(input.t / MINUTE) + DUTY_DELAY_MIN + (hash2(this.bgSeed + 11, seq) % DUTY_DELAY_SPREAD);
+      const due = this.duty.get(at);
+      if (due) due.push(record);
+      else this.duty.set(at, [record]);
+    }
+    this.scheduleEscalation(record, input.t);
+  }
+
+  /** Alarms close together on one asset are one burst: mark the earliest, and who followed it. */
+  private joinBurst(record: AlarmRecord): void {
+    const assetId = record.alarm.assetId;
+    const t = record.raisedAtMs;
+    const burst = this.bursts.get(assetId);
+    if (!burst || Math.abs(t - burst.last) > BURST_MINUTES * MINUTE) {
+      this.bursts.set(assetId, { members: [record], last: t });
+      return;
+    }
+    burst.members.push(record);
+    burst.last = Math.max(burst.last, t);
+    const first = burst.members.reduce((a, b) => (b.raisedAtMs < a.raisedAtMs ? b : a));
+    for (const member of burst.members) {
+      member.alarm.firstOut = member === first ? { followers: burst.members.length - 1 } : null;
+      member.alarm.followsAlarmId = member === first ? null : first.alarm.id;
+      this.markChanged(member);
+    }
+  }
+
+  /** If this alarm goes unanswered, when does it move up next? (Only urgent alarms do, by themselves.) */
+  private scheduleEscalation(record: AlarmRecord, from: number): void {
+    const level = record.alarm.escalation?.level ?? 0;
+    const wait = ESCALATION_MINUTES[record.alarm.priority]?.[level];
+    if (wait === undefined) return;
+    const at = Math.floor(from / MINUTE) + wait;
+    const due = this.toEscalate.get(at);
+    if (due) due.push({ record, level });
+    else this.toEscalate.set(at, [{ record, level }]);
+  }
+
+  private processEscalations(m: number, t: number): void {
+    const due = this.toEscalate.get(m);
+    if (!due) return;
+    this.toEscalate.delete(m);
+    for (const { record, level } of due) {
+      // Answered, returned to normal, or already moved up by hand: nothing to do.
+      if (record.alarm.state === "active_unacked" && (record.alarm.escalation?.level ?? 0) === level) this.stepUp(record, t, null);
+    }
+  }
+
+  private stepUp(record: AlarmRecord, t: number, by: string | null): void {
+    const a = record.alarm;
+    const level = (a.escalation?.level ?? 0) + 1;
+    const person = this.onCallAt(this.world.assets.get(a.assetId)?.data.siteId ?? "", level, t);
+    a.escalation = { level, to: person.id, toName: person.name, at: iso(t), by };
+    this.escalations.push({ t, assetId: a.assetId });
+    this.markChanged(record);
+    this.scheduleEscalation(record, t);
+    this.onEscalated(a, t);
+  }
+
+  /** Who holds this place in the chain at this site. Worked out from the time, so a restart can't change it. */
+  private onCallAt(siteId: string, level: number, t: number): User {
+    const role = ESCALATION_CHAIN[level] ?? "executive";
+    const everyone = this.world.usersWithRole(role);
+    const here = everyone.filter((u) => u.siteIds.includes(siteId));
+    const pool = here.length > 0 ? here : everyone;
+    return pool[(Math.floor(t / SHIFT) + hashString(siteId)) % pool.length] as User;
+  }
+
+  onCall(sites: readonly { id: string; name: string }[], now: number): OnCall {
+    return {
+      shiftEndsAt: iso((Math.floor(now / SHIFT) + 1) * SHIFT),
+      sites: sites.map((s) => ({
+        siteId: s.id,
+        siteName: s.name,
+        chain: ESCALATION_CHAIN.map((_, level) => {
+          const person = this.onCallAt(s.id, level, now);
+          return { userId: person.id, name: person.name };
+        }),
+      })),
+    };
+  }
+
+  /** The simulated operator: acknowledges the nuisance alarms due this minute, if nobody has yet. */
+  private processDuty(m: number, t: number): void {
+    const due = this.duty.get(m);
+    if (!due) return;
+    this.duty.delete(m);
+    for (const record of due) {
+      const a = record.alarm;
+      if (a.state !== "active_unacked" && a.state !== "rtn_unacked") continue;
+      const asset = this.world.assets.get(a.assetId);
+      if (!asset) continue;
+      a.state = a.state === "active_unacked" ? "active_acked" : "cleared";
+      a.acknowledgedAt = iso(t);
+      a.acknowledgedBy = this.operatorFor(asset).id;
+      this.markChanged(record);
+    }
   }
 
   private markChanged(record: AlarmRecord): void {
@@ -276,6 +405,7 @@ export class AlarmEngine {
       const t = m * MINUTE;
       if (hashNoise(this.bgSeed, m) < BACKGROUND_RATE) this.raiseBackground(m, t);
       this.chatter(m, t);
+      if (!this.logOnly && hashNoise(this.bgSeed + 20, m) < CASCADE_RATE) this.cascade(m, t);
       if (this.chaos.activeAt(t) && m % 30 === 0 && hashNoise(this.bgSeed + 99, m) < 0.6) this.flood(m, t);
     }
   }
@@ -350,6 +480,19 @@ export class AlarmEngine {
       } else {
         this.raiseOnLimit(tag, 0, "p4", t, t + 2 * MINUTE, count, false);
       }
+    });
+  }
+
+  /** One trouble setting off several alarms on an asset, a minute or so apart: the first is the cause. */
+  private cascade(m: number, t: number): void {
+    const root = this.candidates[hash2(this.bgSeed + 21, m) % this.candidates.length];
+    if (!root) return;
+    const others = this.candidates.filter((c) => c.asset === root.asset && c !== root);
+    if (others.length < 2) return;
+    this.raiseOnLimit(root, 0, "p2", t, t + 45 * MINUTE);
+    others.slice(0, 4).forEach((tag, i) => {
+      const at = t + (i + 1) * (30_000 + hashNoise(this.bgSeed + 22, m + i) * 60_000);
+      this.raiseOnLimit(tag, 0, hashNoise(this.bgSeed + 23, m + i) < 0.4 ? "p3" : "p4", at, at + 30 * MINUTE);
     });
   }
 
@@ -570,6 +713,7 @@ export class AlarmEngine {
       .filter((a) => (params.states ? params.states.includes(a.state) : a.state !== "cleared"))
       .filter((a) => !params.priorities || params.priorities.includes(a.priority))
       .filter((a) => !params.assetId || a.assetId === params.assetId)
+      .filter((a) => !params.hideFollowers || a.followsAlarmId === null)
       .filter((a) => this.inScope(a, params.scopeId))
       .sort((a, b) =>
         params.sort === "priority" && a.priority !== b.priority
@@ -603,6 +747,7 @@ export class AlarmEngine {
   }): AlarmAnalytics {
     return alarmAnalytics({
       log: this.log,
+      escalations: this.escalations,
       alarms: this.all().filter((a) => this.inScope(a, params.scopeId)),
       sites: params.sites,
       inScope: (assetId) => !params.scopeId || (this.world.assets.get(assetId)?.scopeIds.has(params.scopeId) ?? false),
@@ -635,6 +780,17 @@ export class AlarmEngine {
       this.onOperatorAction(a, `Alarm acknowledged: ${a.message}`, now);
     }
     return records.map((r) => r.alarm);
+  }
+
+  escalate(id: string, userId: string, now: number): Alarm {
+    const record = this.record(id);
+    const a = record.alarm;
+    if (a.state !== "active_unacked" && a.state !== "rtn_unacked")
+      throw new ApiFailure("conflict", "Only an unanswered alarm can be escalated");
+    if ((a.escalation?.level ?? 0) >= ESCALATION_CHAIN.length - 1)
+      throw new ApiFailure("conflict", "This alarm is already at the top of the on-call chain");
+    this.stepUp(record, now, userId);
+    return a;
   }
 
   shelve(id: string, reason: string, until: number, userId: string, now: number): Alarm {

@@ -2,7 +2,7 @@
  * Alarms & Events (spec §6.5). Live alarm list with ISA-18.2 actions, alarm-load indicators
  * (a flood warning when operators are overwhelmed), and the event timeline.
  */
-import { useApiQuery } from "@pdm/api-client";
+import { useApiContext, useApiQuery } from "@pdm/api-client";
 import { AlarmPriority } from "@pdm/contracts";
 import { Banner, PriorityIcon, Select, Skeleton, cx } from "@pdm/ui";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -11,12 +11,16 @@ import { Waves } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { AlarmsNav } from "./AlarmsNav";
+import { ExportButton } from "../../shared/export/ExportButton";
+import { usePreferences } from "../../shared/preferences";
 import { useSimNow } from "../../shared/sim-time";
 import { useGlobalSearch } from "../../shared/time-range";
 import { DashboardWidget } from "../../shared/widgets/DashboardWidget";
+import { alarmColumns } from "./alarm-export";
 import { AlarmTable } from "./AlarmTable";
 import { ALARM_SHOW, STATES_FOR, useAlarmSearch, type AlarmSearch } from "./alarm-search";
 import { EventTimeline } from "./EventTimeline";
+import { OnCallPanel } from "./OnCallPanel";
 
 /** ISA-18.2: more than 10 new alarms in 10 minutes per operator is an alarm flood. */
 const FLOOD_WINDOW_MS = 10 * 60_000;
@@ -28,7 +32,7 @@ export function AlarmsPage() {
   const { scopeId } = useGlobalSearch();
   const search = useAlarmSearch();
   const navigate = useNavigate();
-  const setAlarmSearch = (patch: Partial<Record<keyof AlarmSearch, string>>) =>
+  const setAlarmSearch = (patch: Partial<Record<keyof AlarmSearch, string | undefined>>) =>
     void navigate({ to: ".", search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) });
 
   useEffect(() => {
@@ -60,6 +64,7 @@ export function AlarmsPage() {
       <AlarmsNav />
 
       <AlarmLoad scopeId={scopeId} />
+      <OnCallPanel scopeId={scopeId} />
 
       {search.view === "timeline" ? <EventTimeline /> : <AlarmListView scopeId={scopeId} search={search} onChange={setAlarmSearch} />}
     </div>
@@ -121,20 +126,19 @@ function AlarmListView({
 }: {
   scopeId: string;
   search: AlarmSearch;
-  onChange: (patch: Partial<Record<keyof AlarmSearch, string>>) => void;
+  onChange: (patch: Partial<Record<keyof AlarmSearch, string | undefined>>) => void;
 }) {
   const { t } = useTranslation();
-  const alarms = useApiQuery(
-    "alarms.list",
-    {
-      scopeId,
-      states: STATES_FOR[search.show],
-      priorities: search.priority.length > 0 ? search.priority : undefined,
-      sort: "priority",
-      limit: 500,
-    },
-    { refetchInterval: 15_000, placeholderData: keepPreviousData },
-  );
+  const { api } = useApiContext();
+  const units = usePreferences((p) => p.units);
+  const filters = {
+    scopeId,
+    states: STATES_FOR[search.show],
+    priorities: search.priority.length > 0 ? search.priority : undefined,
+    hideFollowers: search.causes === "on" ? true : undefined,
+    sort: "priority" as const,
+  };
+  const alarms = useApiQuery("alarms.list", { ...filters, limit: 500 }, { refetchInterval: 15_000, placeholderData: keepPreviousData });
   const items = alarms.data?.items ?? [];
 
   const togglePriority = (p: AlarmPriority) => {
@@ -145,6 +149,14 @@ function AlarmListView({
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-1.5 text-sm">
+          <input
+            type="checkbox"
+            checked={search.causes === "on"}
+            onChange={(e) => onChange({ causes: e.target.checked ? "on" : undefined })}
+          />
+          {t("alarmsPage.hideFollowers")}
+        </label>
         <Select
           label={t("alarmsPage.show")}
           value={search.show}
@@ -182,6 +194,13 @@ function AlarmListView({
       <DashboardWidget
         title={t("alarmsPage.listTitle", { count: alarms.data?.total ?? 0 })}
         query={alarms}
+        actions={
+          <ExportButton
+            what={t("export.what.alarms")}
+            columns={alarmColumns(t, units)}
+            load={(page) => api.request("alarms.list", { ...filters, ...page })}
+          />
+        }
         isEmpty={items.length === 0}
         emptyText={t("alarmsPage.empty")}
         skeleton={

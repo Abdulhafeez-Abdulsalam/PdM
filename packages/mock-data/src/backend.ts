@@ -9,12 +9,16 @@ import {
   BusinessLine,
   ENTERPRISE_SCOPE,
   aiToolsFor,
+  type Alarm,
   changesThings,
   checkPlantDefinition,
   summarisePlant,
   type PlantDefinition,
   type PlantInfo,
   type PlantPreview,
+  isAudited,
+  type NotificationList,
+  type NotificationListParams,
   mayUseTool,
   type AiProvider,
   type AiToolbox,
@@ -62,6 +66,8 @@ import { twinArea } from "./twin";
 import { generatePm, pmCompliance, pmOverview, pmPlan } from "./pm";
 import { InventoryStore } from "./inventory";
 import { HseStore } from "./hse";
+import { NotificationStore } from "./notifications";
+import { ReportSchedules } from "./report-schedules";
 import { esgOverview } from "./esg";
 import { financialsOverview } from "./financials";
 import { dataQuality, dataSources, listTags } from "./data";
@@ -153,6 +159,8 @@ export class MockBackend {
   };
   /** Every change made through the API, oldest first. */
   private readonly audit: AuditEntry[] = [];
+  private readonly notifications = new NotificationStore();
+  private readonly reportSchedules = new ReportSchedules();
   /** Set by a handler that wants to spell out what it changed; read (once) when the change is logged. */
   private auditDetail: string | null = null;
   private readonly hubs = new Set<LiveHub>();
@@ -192,8 +200,13 @@ export class MockBackend {
     this.handover = new HandoverStore(this.world);
     this.models = new ModelRegistry(this.world);
     this.rules = new RuleStore(this.world);
-    this.alarms = new AlarmEngine(this.world, this.chaos, start, (alarm, title, t) =>
-      this.addLog({ kind: "operator_action", t: iso(t), assetId: alarm.assetId, title, detail: null, severity: null, refId: alarm.id }),
+    this.alarms = new AlarmEngine(
+      this.world,
+      this.chaos,
+      start,
+      (alarm, title, t) =>
+        this.addLog({ kind: "operator_action", t: iso(t), assetId: alarm.assetId, title, detail: null, severity: null, refId: alarm.id }),
+      (alarm, t) => this.logEscalation(alarm, t),
     );
     this.storyline = new Storyline(this.world, this.workOrders, this.overlays, (e) => this.addLog({ ...e, assetId: STORYLINE_ASSET_ID }));
     // A short discussion on assets with a well-developed fault (only those: the comments talk
@@ -307,6 +320,41 @@ export class MockBackend {
     };
   }
 
+  /** On the timeline always; in the audit log here when it moved by itself (a request is audited anyway). */
+  private logEscalation(alarm: Alarm, t: number): void {
+    const name = alarm.escalation?.toName ?? "";
+    this.addLog({
+      kind: "operator_action",
+      t: iso(t),
+      assetId: alarm.assetId,
+      title: `Alarm escalated to ${name}`,
+      detail: alarm.message,
+      severity: null,
+      refId: alarm.id,
+    });
+    if (alarm.escalation?.by !== null) return;
+    this.audit.push({
+      id: `AU-${String(this.audit.length + 1).padStart(5, "0")}`,
+      at: iso(t),
+      userId: "system",
+      action: "alarms.escalate",
+      description: "Nobody answered in time, so the alarm moved up the on-call chain",
+      targetId: alarm.id,
+      detail: `To ${name}`,
+    });
+  }
+
+  private myNotifications(params: NotificationListParams): NotificationList {
+    const sources = {
+      alarms: this.alarms.all(),
+      workOrders: this.workOrders.all(),
+      predictions: this.snapshot().predictions,
+      schedules: this.reportSchedules.mine(this.me().id),
+      siteOf: (assetId: string) => this.world.assets.get(assetId)?.data.siteId,
+    };
+    return this.notifications.list(this.me(), params, sources, this.now());
+  }
+
   /** The scripted daily briefing (see ai-provider.ts). */
   scriptedBriefing(scopeId: string | undefined): Briefing {
     return scriptedBriefing({
@@ -402,7 +450,7 @@ export class MockBackend {
       if (!check.success) throw new ApiFailure("internal", `Mock produced invalid ${String(name)} response`, z.treeifyError(check.error));
     }
     if (actor) {
-      this.recordChange(String(name), def.description, actor, parsed.data, output);
+      if (isAudited(name)) this.recordChange(String(name), def.description, actor, parsed.data, output);
       this.emit({ kind: "request", name, input, userId: actor });
     }
     return output;
@@ -942,10 +990,45 @@ export class MockBackend {
       this.flushLive();
       return alarm;
     },
+    "alarms.escalate": ({ alarmId }) => {
+      const alarm = this.alarms.escalate(alarmId, this.me().id, this.now());
+      this.flushLive();
+      return alarm;
+    },
+    "alarms.onCall": ({ scopeId }) => {
+      if (scopeId) this.scope(scopeId);
+      const inScope = this.inScope(scopeId);
+      const siteIds = new Set([...this.world.assets.values()].filter((a) => inScope(a.data.id)).map((a) => a.data.siteId));
+      const sites = [...this.world.sites.values()].filter((s) => siteIds.has(s.site.id)).map((s) => ({ id: s.site.id, name: s.site.name }));
+      return this.alarms.onCall(sites, this.now());
+    },
     "alarms.unshelve": ({ alarmId }) => {
       const alarm = this.alarms.unshelve(alarmId, this.me().id, this.now());
       this.flushLive();
       return alarm;
+    },
+    "reportSchedules.list": () => ({ items: this.reportSchedules.mine(this.me().id) }),
+    "reportSchedules.create": (input) => {
+      this.scope(input.scopeId); // 404 for an unknown scope
+      return this.reportSchedules.create(this.me().id, input, this.now());
+    },
+    "reportSchedules.setActive": ({ scheduleId, active }) => this.reportSchedules.setActive(scheduleId, this.me().id, active, this.now()),
+    "reportSchedules.delete": ({ scheduleId }) => {
+      this.reportSchedules.remove(scheduleId, this.me().id);
+      return { deleted: true };
+    },
+    "exports.record": ({ what, rows, format }) => {
+      this.auditDetail = `${what}: ${rows} rows as ${format}`;
+      return { recorded: true };
+    },
+    "notifications.list": (p) => this.myNotifications(p),
+    "notifications.markRead": ({ ids }) => {
+      this.notifications.markRead(this.me(), ids, this.now());
+      return this.myNotifications({ unreadOnly: false, limit: 100 });
+    },
+    "notifications.snooze": ({ id, until }) => {
+      this.notifications.snooze(this.me(), id, Date.parse(until));
+      return this.myNotifications({ unreadOnly: false, limit: 100 });
     },
     "events.list": (p) => ({
       items: listEvents(p, {
@@ -1055,6 +1138,7 @@ export class MockBackend {
     this.lastTickAt = now;
     this.storyline.tick(now);
     this.alarms.tick(now);
+    this.reportSchedules.tick(now);
     this.invalidate();
     // Drained once and shared, so every open connection (several on the server) sees every change.
     const changed = this.alarms.drainChanges();
